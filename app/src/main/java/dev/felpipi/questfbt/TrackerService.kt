@@ -22,9 +22,9 @@ class TrackerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (alive) return START_STICKY
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel("fbt", "QuestBody", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("fbt", "QuestyBody", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "fbt")
-            .setContentTitle("QuestBody rodando")
+            .setContentTitle("QuestyBody rodando")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(1, n)
@@ -72,7 +72,7 @@ class TrackerService : Service() {
             oscHost = OscQueryHost(this, rx.localPort).also { it.start() }
             val target = InetAddress.getByName("127.0.0.1")
             val buf = ByteArray(4096)
-            Shared.status = "Anunciando QuestBody ao VRChat…"
+            Shared.status = "Anunciando QuestyBody ao VRChat…"
 
             while (alive) {
                 try {
@@ -145,7 +145,7 @@ class TrackerService : Service() {
                 if (now - countStart >= 1000) {
                     Shared.rxPerSec = count; count = 0; countStart = now
                     if (Shared.rxPerSec == 0 && alive) {
-                        Shared.status = if (Shared.oscQuerySeen) "VRChat encontrou QuestBody • aguardando poses" else "Anunciando QuestBody • aguardando VRChat"
+                        Shared.status = if (Shared.oscQuerySeen) "VRChat encontrou QuestyBody • aguardando poses" else "Anunciando QuestyBody • aguardando VRChat"
                     }
                 }
             }

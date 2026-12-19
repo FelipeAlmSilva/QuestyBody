@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class OscQueryHost(private val context: Context, private val oscPort: Int) {
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val registrations = CopyOnWriteArrayList<NsdManager.RegistrationListener>()
-    private val name = "QuestBody-${UUID.randomUUID().toString().take(6)}"
+    private val name = "QuestyBody-${UUID.randomUUID().toString().take(6)}"
     private val server = ServerSocket(0)
     private val httpPort = server.localPort
     @Volatile private var alive = true
@@ -33,10 +33,10 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
             }
         } catch (_: Exception) { }
 
-        httpThread = Thread { serveHttp() }.also { it.name = "QuestBody-OSCQuery-HTTP"; it.isDaemon = true; it.start() }
+        httpThread = Thread { serveHttp() }.also { it.name = "QuestyBody-OSCQuery-HTTP"; it.isDaemon = true; it.start() }
         advertise("_oscjson._tcp.", httpPort)
         advertise("_osc._udp.", oscPort)
-        Shared.status = "Anunciando QuestBody ao VRChat…"
+        Shared.status = "Anunciando QuestyBody ao VRChat…"
     }
 
     private fun advertise(type: String, port: Int) {
@@ -120,7 +120,7 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
                 val path = target.substringBefore('?')
                 val query = target.substringAfter('?', "")
                 Shared.oscQuerySeen = true
-                Shared.status = "VRChat consultou o QuestBody • aguardando poses"
+                Shared.status = "VRChat consultou o QuestyBody • aguardando poses"
                 Shared.lastHttp = "${s.inetAddress?.hostAddress ?: "?"} → $target"
 
                 var code = "200 OK"

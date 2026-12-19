@@ -6,6 +6,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -44,6 +45,9 @@ class BodyEstimator {
     private var ymean = 0f; private var prevY = 0f; private var vyS = 0f
     private var osc2 = 0f; private var v2 = 0f
     private var chestK = 0f
+    private var leanS = 0f
+    private var stillT = 0f
+    private var autoPose = 0
 
     private val lockPos = Array(8) { V3.ZERO }
     private val lockRot = Array(8) { V3.ZERO }
@@ -73,10 +77,9 @@ class BodyEstimator {
 
     fun update(head: V3, headYaw: Float, lh: V3?, rh: V3?, dtIn: Float): Frame {
         val cfg = Shared.cfg
-        val dt = dtIn.coerceIn(0.001f, 0.1f)
+        val dt = dtIn.coerceIn(0.008f, 0.1f)
         val s = cfg.height / 1.68f
-        val pose = if (Shared.avatarPose > 0) Shared.avatarPose else Shared.uiPose
-        val lying = pose in 4..6
+        val userPose = if (Shared.avatarPose > 0) Shared.avatarPose else Shared.uiPose
         val stanceW = 0.10f * s * cfg.stance
         val legLen = 0.53f * cfg.height
 
@@ -84,18 +87,32 @@ class BodyEstimator {
             bodyYaw = headYaw; lastHead = head; vel = V3.ZERO
             ymean = head.y; prevY = head.y; vyS = 0f; osc2 = 0f; v2 = 0f
             plant(head, s, stanceW)
-            inited = true; resetRequested = false; lastPose = pose
+            inited = true; resetRequested = false; lastPose = userPose
         }
+        val raw = (head - lastHead).horiz() * (1f / dt)
+        vel = lerp(vel, raw, 1f - exp(-dt * 10f))
+        lastHead = head
+        val speed = vel.len()
+
+        // Automatic pose (only when the user left the pose on "Automático"): parado e com a cabeça baixa por
+        // alguns segundos = sentado / no chão / deitado. Volta a ficar em pé quando a cabeça sobe ou ele anda.
+        if (userPose == 0) {
+            val r = head.y / (0.93f * cfg.height)
+            stillT = if (speed < 0.25f) stillT + dt else 0f
+            if (autoPose != 0 && (r > 0.90f || speed > 0.6f)) autoPose = 0
+            if (stillT > 2f) {
+                val cand = when { r < 0.25f -> 4; r < 0.62f && r >= 0.38f -> 2; r < 0.86f && r >= 0.62f -> 1; else -> 0 }
+                if (cand != 0 && cand != autoPose && (autoPose == 0 || stillT > 3.5f) && !(autoPose == 4 && r >= 0.25f && r < 0.38f)) autoPose = cand
+            }
+        } else { autoPose = 0; stillT = 0f }
+        val pose = if (userPose != 0) userPose else autoPose
+        val lying = pose in 4..6
+
         if (pose != lastPose) {
             if (lying) lieYaw = bodyYaw
             if (pose == 0) plant(head, s, stanceW)
             lastPose = pose
         }
-
-        val raw = (head - lastHead).horiz() * (1f / dt)
-        vel = lerp(vel, raw, 1f - exp(-dt * 10f))
-        lastHead = head
-        val speed = vel.len()
 
         if (!lying) {
             val diff = angDiff(headYaw, bodyYaw)
@@ -192,7 +209,7 @@ class BodyEstimator {
                     if (!stepping[i]) {
                         val d = (planted[i] - ideal).horiz().len()
                         val other = stepping[1 - i]
-                        val tooFar = (hip0 - planted[i]).len() > legLen * 0.95f
+                        val tooFar = (hip0 - planted[i]).horiz().len() > legLen * 0.9f
                         val thr = 0.20f * s * cfg.stepLen
                         if ((d > thr && !other) || d > thr * 2.2f || tooFar) {
                             var lead = vel * (0.15f * cfg.stepLen)
@@ -245,17 +262,26 @@ class BodyEstimator {
         }
 
         val outYaw = bodyYaw + spinYaw
-        val torso = head - hip
-        val leanDeg = if (lying) 0f else atan2(torso.dot(fwd), torso.y.coerceAtLeast(0.05f)) * (180f / PI.toFloat())
+        // Inclinação: o quanto a cabeça está à frente do centro dos pés (e não à frente do quadril, que é
+        // derivado da própria cabeça e dava sempre ~6 graus fixos).
+        val leanTarget = if (lying || pose != 0) 0f else {
+            val center = (feet[0] + feet[1]) * 0.5f
+            val off = (head - center).horiz().dot(fwd) - 0.07f * s
+            val a = atan2(off, (head.y - hip.y).coerceAtLeast(0.2f)) * (180f / PI.toFloat())
+            val dz = (if (abs(a) < 2f) 0f else a - (if (a > 0) 2f else -2f)).coerceIn(-25f, 35f)
+            // andando, o pé fica atrás da cabeça por causa dos passos: não é inclinação de verdade
+            if (speed > 0.3f) 4f * (speed / 1.2f).coerceAtMost(1f) else dz
+        }
+        leanS += (leanTarget - leanS) * (1f - exp(-dt * 6f))
+        val leanDeg = leanS
 
         // peito reage à proximidade das mãos (mãos juntas = encolhe pra frente, braços abertos = abre pra trás)
-        var close = 0f; var wide = 0f
+        var close = 0f
         if (lh != null && rh != null) {
             val d = (lh - rh).len()
             close = ((0.5f * s - d) / (0.4f * s)).coerceIn(0f, 1f)
-            wide = ((d - 0.9f * s) / (0.5f * s)).coerceIn(0f, 1f)
         }
-        chestK += ((close - wide * 0.5f) - chestK) * (1f - exp(-dt * 6f))
+        chestK += (close - chestK) * (1f - exp(-dt * 6f))
         val react = if (lying) 0f else cfg.chestReact * chestK
 
         val pos = Array(8) { V3.ZERO }
@@ -280,9 +306,15 @@ class BodyEstimator {
             val hand = if (i == 0) lh else rh
             val neck: V3; val sideV: V3
             if (lying) { neck = head - lieH * (0.20f * s); sideV = lieR }
-            else { neck = head - V3(0f, 0.18f * s, 0f) - fwd * (0.05f * s); sideV = right }
-            val shoulder = neck + sideV * (side * 0.19f * s)
+            else {
+                val lr = leanDeg * (PI.toFloat() / 180f)
+                neck = head - (fwd * sin(lr) + V3(0f, cos(lr), 0f)) * (0.19f * s); sideV = right
+            }
+            var shoulder = neck + sideV * (side * 0.19f * s)
             if (hand != null) {
+                val reach = (ua + fa) * 0.98f
+                val gap = (hand - shoulder).len() - reach
+                if (gap > 0f) shoulder = shoulder + (hand - shoulder).norm() * min(gap, 0.10f * s)
                 val pole = (V3(0f, -1f, 0f) - fwd * 0.4f + sideV * (side * 0.5f)).norm()
                 pos[6 + i] = twoBone(shoulder, hand, ua, fa, pole)
             } else pos[6 + i] = shoulder - V3(0f, ua, 0f)
@@ -299,6 +331,7 @@ class BodyEstimator {
             else for (i in intArrayOf(0, 1, 2, 4, 5)) { pos[i] = lockPos[i]; rot[i] = lockRot[i] }
         }
 
+        for (i in 0 until 8) rot[i] = V3(rot[i].x, angDiff(rot[i].y, 0f), rot[i].z)
         val crouch = head.y < 0.70f * 0.93f * cfg.height
         return Frame(pos, rot, speed, leanDeg, crouch, dance, pose)
     }

@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         val cfg = Shared.cfg
 
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
-        col.addView(tv("QuestBody", 28f))
+        col.addView(tv("QuestyBody", 28f))
         status = tv("Parado"); col.addView(status)
         startBtn = btn("Iniciar") {
             if (Shared.running) stopService(Intent(this, TrackerService::class.java))
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
         col.addView(header("Como usar"))
         col.addView(tv(
             "1. VRChat: Action Menu > Options > OSC > Enabled.\n" +
-            "2. Toque em Iniciar e aguarde o VRChat reconhecer o QuestBody.\n" +
+            "2. Toque em Iniciar e aguarde o VRChat reconhecer o QuestyBody.\n" +
             "3. Aceite o aviso do VRChat para compartilhar dados de cabeça e pulsos.\n" +
             "4. Quando aparecer Tracking ativo, use Quick Menu > Calibrate FBT (T pose, dois gatilhos).\n" +
             "5. Mudou altura ou ligou/desligou joelho, peito ou cotovelo? Calibre de novo.\n" +
