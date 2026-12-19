@@ -1,0 +1,17 @@
+package dev.felpipi.questfbt
+
+/** State shared between the UI and the service. */
+object Shared {
+    val cfg = Cfg()
+    val estimator = BodyEstimator()
+    @Volatile var running = false
+    @Volatile var rxPerSec = 0
+    @Volatile var headY = 0f
+    @Volatile var status = "Parado"
+    @Volatile var avatarId = ""
+    @Volatile var activeProfile: String? = null
+    @Volatile var autoProfile = true
+    @Volatile var uiPose = 0        // 0 auto,1 sit,2 cross legged,3 kneel,4 lie back,5 lie left,6 lie right
+    @Volatile var avatarPose = 0    // set by the avatar parameter QuestPose (0 = ignore)
+    @Volatile var cfgVersion = 0    // bumped when the service swaps the config (profile change)
+}
