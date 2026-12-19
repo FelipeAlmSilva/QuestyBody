@@ -120,19 +120,36 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
 
     private fun trackingTree(path: String): String {
         if (path == "/tracking") return "{\"FULL_PATH\":\"/tracking\",\"CONTENTS\":{\"vrsystem\":${trackingTree("/tracking/vrsystem")}}}"
+        val head = trackingNode("head")
+        val left = trackingNode("leftwrist")
+        val right = trackingNode("rightwrist")
+        val genericPose = poseNode("/tracking/vrsystem/pose")
         return "{\"FULL_PATH\":\"/tracking/vrsystem\",\"CONTENTS\":{" +
-            "\"head\":{\"FULL_PATH\":\"/tracking/vrsystem/head\",\"CONTENTS\":{\"pose\":${poseNode("head")}}}," +
-            "\"leftwrist\":{\"FULL_PATH\":\"/tracking/vrsystem/leftwrist\",\"CONTENTS\":{\"pose\":${poseNode("leftwrist")}}}," +
-            "\"rightwrist\":{\"FULL_PATH\":\"/tracking/vrsystem/rightwrist\",\"CONTENTS\":{\"pose\":${poseNode("rightwrist")}}}}}"
+            "\"head\":$head," +
+            "\"leftwrist\":$left," +
+            "\"rightwrist\":$right," +
+            "\"pose\":$genericPose}}"
     }
 
-    private fun poseNode(part: String) = "{\"FULL_PATH\":\"/tracking/vrsystem/$part/pose\",\"ACCESS\":2,\"TYPE\":\"ffffff\",\"DESCRIPTION\":\"VRChat head/wrist pose\"}"
+    // Expose both the documented leaf (/head/pose) and the short OSC address
+    // (/head) used by some VRChat builds, so either discovery convention matches.
+    private fun trackingNode(part: String): String {
+        val base = "/tracking/vrsystem/$part"
+        return "{\"FULL_PATH\":\"$base\",\"ACCESS\":2,\"TYPE\":\"ffffff\",\"DESCRIPTION\":\"VRChat system pose\",\"CONTENTS\":{\"pose\":${poseNode("$base/pose")}}}"
+    }
+
+    private fun poseNode(path: String) = "{\"FULL_PATH\":\"$path\",\"ACCESS\":2,\"TYPE\":\"ffffff\",\"DESCRIPTION\":\"VRChat head/wrist pose\"}"
 
     private fun endpoint(path: String): String? {
         val parts = path.split('/').filter { it.isNotEmpty() }
-        if (parts.size != 4 || parts[0] != "tracking" || parts[1] != "vrsystem" || parts[3] != "pose") return null
-        if (parts[2] !in listOf("head", "leftwrist", "rightwrist")) return null
-        return poseNode(parts[2])
+        if (parts.size == 3 && parts[0] == "tracking" && parts[1] == "vrsystem" && parts[2] in listOf("head", "leftwrist", "rightwrist")) {
+            return trackingNode(parts[2])
+        }
+        if (parts.size == 4 && parts[0] == "tracking" && parts[1] == "vrsystem" && parts[2] in listOf("head", "leftwrist", "rightwrist") && parts[3] == "pose") {
+            return poseNode(path)
+        }
+        if (path == "/tracking/vrsystem/pose") return poseNode(path)
+        return null
     }
 
     fun close() {

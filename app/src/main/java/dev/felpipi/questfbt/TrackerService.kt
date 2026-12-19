@@ -81,9 +81,9 @@ class TrackerService : Service() {
                         if (addr.startsWith("/tracking/vrsystem/")) {
                             val f = v.filterIsInstance<Float>()
                             if (f.size >= 6) when (addr) {
-                                "/tracking/vrsystem/head/pose" -> { head = V3(f[0], f[1], f[2]); headYaw = f[3]; gotHead = true }
-                                "/tracking/vrsystem/leftwrist/pose", "/tracking/vrsystem/leftcontroller/pose" -> lh = V3(f[0], f[1], f[2])
-                                "/tracking/vrsystem/rightwrist/pose", "/tracking/vrsystem/rightcontroller/pose" -> rh = V3(f[0], f[1], f[2])
+                                "/tracking/vrsystem/head", "/tracking/vrsystem/head/pose" -> { head = V3(f[0], f[1], f[2]); headYaw = f[4]; gotHead = true }
+                                "/tracking/vrsystem/leftwrist", "/tracking/vrsystem/leftwrist/pose", "/tracking/vrsystem/leftcontroller/pose" -> lh = V3(f[0], f[1], f[2])
+                                "/tracking/vrsystem/rightwrist", "/tracking/vrsystem/rightwrist/pose", "/tracking/vrsystem/rightcontroller/pose" -> rh = V3(f[0], f[1], f[2])
                             }
                         } else when (addr) {
                             "/avatar/change" -> (v.firstOrNull() as? String)?.let { onAvatar(it) }
