@@ -69,6 +69,46 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
         }
     }
 
+    // ---- OSCQuery address tree (spec: containers have no TYPE; leaves have TYPE + ACCESS) ----
+    private class Node(val path: String, val type: String?, val access: Int) {
+        val kids = LinkedHashMap<String, Node>()
+    }
+
+    private val root = Node("/", null, 0).also { r ->
+        fun leaf(path: String, type: String, access: Int = 2) {
+            var cur = r
+            var p = ""
+            val parts = path.split('/').filter { it.isNotEmpty() }
+            parts.forEachIndexed { i, part ->
+                p += "/$part"
+                cur = cur.kids.getOrPut(part) { if (i == parts.lastIndex) Node(p, type, access) else Node(p, null, 0) }
+            }
+        }
+        // Same layout as VRChat's own reference tools: only the documented /pose leaves.
+        leaf("/tracking/vrsystem/head/pose", "ffffff")
+        leaf("/tracking/vrsystem/leftwrist/pose", "ffffff")
+        leaf("/tracking/vrsystem/rightwrist/pose", "ffffff")
+        leaf("/avatar/change", "s")
+        leaf("/avatar/parameters", "b")
+    }
+
+    private fun toJson(n: Node): String {
+        val sb = StringBuilder("{\"FULL_PATH\":\"${n.path}\",\"ACCESS\":${n.access}")
+        if (n.type != null) sb.append(",\"TYPE\":\"${n.type}\"")
+        if (n.kids.isNotEmpty()) {
+            sb.append(",\"CONTENTS\":{")
+            sb.append(n.kids.entries.joinToString(",") { "\"${it.key}\":${toJson(it.value)}" })
+            sb.append("}")
+        }
+        return sb.append("}").toString()
+    }
+
+    private fun find(path: String): Node? {
+        var cur = root
+        for (part in path.split('/').filter { it.isNotEmpty() }) cur = cur.kids[part] ?: return null
+        return cur
+    }
+
     private fun handle(client: Socket) {
         client.use { s ->
             try {
@@ -77,27 +117,41 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
                 val request = reader.readLine() ?: return
                 while (true) { val line = reader.readLine() ?: break; if (line.isEmpty()) break }
                 val target = request.split(' ').getOrNull(1) ?: "/"
-                val body = when {
-                    target.contains("HOST_INFO") -> { Shared.oscQuerySeen = true; Shared.status = "VRChat consultou o QuestBody • aguardando poses"; hostInfo() }
-                    target.substringBefore('?') == "/" -> { Shared.oscQuerySeen = true; Shared.status = "VRChat consultou o QuestBody • aguardando poses"; rootTree() }
-                    target.substringBefore('?') == "/tracking" -> trackingTree("/tracking")
-                    target.substringBefore('?') == "/tracking/vrsystem" -> trackingTree("/tracking/vrsystem")
-                    target.substringBefore('?').startsWith("/tracking/vrsystem/") -> endpoint(target.substringBefore('?'))
-                    else -> null
+                val path = target.substringBefore('?')
+                val query = target.substringAfter('?', "")
+                Shared.oscQuerySeen = true
+                Shared.status = "VRChat consultou o QuestBody • aguardando poses"
+                Shared.lastHttp = "${s.inetAddress?.hostAddress ?: "?"} → $target"
+
+                var code = "200 OK"
+                val body: String = when {
+                    query.contains("HOST_INFO") -> hostInfo(s.localAddress)
+                    else -> {
+                        val node = find(path)
+                        when {
+                            node == null -> { code = "404 Not Found"; "{\"ERROR\":\"Not Found\"}" }
+                            query == "TYPE" -> if (node.type != null) "{\"TYPE\":\"${node.type}\"}" else "{}"
+                            query == "ACCESS" -> "{\"ACCESS\":${node.access}}"
+                            query == "FULL_PATH" -> "{\"FULL_PATH\":\"${node.path}\"}"
+                            query == "VALUE" -> { code = "204 No Content"; "" }
+                            else -> toJson(node)
+                        }
+                    }
                 }
-                val status = if (body == null) "404 Not Found" else "200 OK"
-                val payload = (body ?: "{\"ERROR\":\"Not Found\"}").toByteArray(Charsets.UTF_8)
+                val payload = body.toByteArray(Charsets.UTF_8)
                 val out = s.getOutputStream()
-                out.write(("HTTP/1.1 $status\r\nContent-Type: application/json; charset=utf-8\r\n" +
+                out.write(("HTTP/1.1 $code\r\nContent-Type: application/json; charset=utf-8\r\n" +
                     "Content-Length: ${payload.size}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n").toByteArray(Charsets.US_ASCII))
                 out.write(payload); out.flush()
             } catch (_: Exception) { }
         }
     }
 
-    private fun hostInfo(): String {
-        val ip = localIpv4()
-        return "{\"NAME\":\"$name\",\"OSC_IP\":\"$ip\",\"OSC_PORT\":$oscPort,\"OSC_TRANSPORT\":\"UDP\",\"EXTENSIONS\":[\"ACCESS\",\"TYPE\",\"VALUE\"]}"
+    // EXTENSIONS must be an OBJECT of booleans per the OSCQuery spec (an array breaks VRChat's parser).
+    private fun hostInfo(connectedVia: java.net.InetAddress?): String {
+        val ip = (connectedVia as? Inet4Address)?.takeIf { !it.isAnyLocalAddress }?.hostAddress ?: localIpv4()
+        return "{\"NAME\":\"$name\",\"EXTENSIONS\":{\"ACCESS\":true,\"VALUE\":false,\"TYPE\":true,\"DESCRIPTION\":false}," +
+            "\"OSC_IP\":\"$ip\",\"OSC_PORT\":$oscPort,\"OSC_TRANSPORT\":\"UDP\"}"
     }
 
     private fun localIpv4(): String {
@@ -114,42 +168,6 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
             }
         } catch (_: Exception) { }
         return "127.0.0.1"
-    }
-
-    private fun rootTree() = "{\"FULL_PATH\":\"/\",\"CONTENTS\":{\"tracking\":${trackingTree("/tracking")}}}"
-
-    private fun trackingTree(path: String): String {
-        if (path == "/tracking") return "{\"FULL_PATH\":\"/tracking\",\"CONTENTS\":{\"vrsystem\":${trackingTree("/tracking/vrsystem")}}}"
-        val head = trackingNode("head")
-        val left = trackingNode("leftwrist")
-        val right = trackingNode("rightwrist")
-        val genericPose = poseNode("/tracking/vrsystem/pose")
-        return "{\"FULL_PATH\":\"/tracking/vrsystem\",\"CONTENTS\":{" +
-            "\"head\":$head," +
-            "\"leftwrist\":$left," +
-            "\"rightwrist\":$right," +
-            "\"pose\":$genericPose}}"
-    }
-
-    // Expose both the documented leaf (/head/pose) and the short OSC address
-    // (/head) used by some VRChat builds, so either discovery convention matches.
-    private fun trackingNode(part: String): String {
-        val base = "/tracking/vrsystem/$part"
-        return "{\"FULL_PATH\":\"$base\",\"ACCESS\":2,\"TYPE\":\"ffffff\",\"DESCRIPTION\":\"VRChat system pose\",\"CONTENTS\":{\"pose\":${poseNode("$base/pose")}}}"
-    }
-
-    private fun poseNode(path: String) = "{\"FULL_PATH\":\"$path\",\"ACCESS\":2,\"TYPE\":\"ffffff\",\"DESCRIPTION\":\"VRChat head/wrist pose\"}"
-
-    private fun endpoint(path: String): String? {
-        val parts = path.split('/').filter { it.isNotEmpty() }
-        if (parts.size == 3 && parts[0] == "tracking" && parts[1] == "vrsystem" && parts[2] in listOf("head", "leftwrist", "rightwrist")) {
-            return trackingNode(parts[2])
-        }
-        if (parts.size == 4 && parts[0] == "tracking" && parts[1] == "vrsystem" && parts[2] in listOf("head", "leftwrist", "rightwrist") && parts[3] == "pose") {
-            return poseNode(path)
-        }
-        if (path == "/tracking/vrsystem/pose") return poseNode(path)
-        return null
     }
 
     fun close() {

@@ -23,6 +23,8 @@ Instale o APK pelo SideQuest, Meta Quest Developer Hub ou `adb install app-debug
 3. Aguarde o VRChat reconhecer o QuestBody e aceite o aviso de compartilhamento de tracking.
 4. Quando o app indicar que está recebendo poses, use Quick Menu > Calibrate FBT (T pose, dois gatilhos).
 
+O HOST_INFO segue a especificação OSCQuery (`EXTENSIONS` é um objeto de booleanos) e a árvore expõe apenas as folhas `/tracking/vrsystem/{head,leftwrist,rightwrist}/pose`, além de `/avatar/change` e `/avatar/parameters`. A tela mostra quantos pacotes OSC chegaram e a última consulta HTTP do VRChat, para diagnóstico.
+
 Se o app disser que o VRChat encontrou o QuestBody, mas continuar aguardando poses, a descoberta OSCQuery funcionou e o problema restante está no envio/autorização das poses pelo VRChat.
 
 ## Recursos

@@ -183,7 +183,8 @@ class MainActivity : Activity() {
 
     private fun tick() {
         if (Shared.cfgVersion != seenVersion) { seenVersion = Shared.cfgVersion; syncUi() }
-        status.text = "${Shared.status}\nPoses/s: ${Shared.rxPerSec}   Cabeça: ${"%.2f".format(Shared.headY)} m"
+        status.text = "${Shared.status}\nPoses/s: ${Shared.rxPerSec}   Cabeça: ${"%.2f".format(Shared.headY)} m" +
+            "\nOSC recebido: ${Shared.udpPackets} pacotes • último: ${Shared.lastUdpAddr}\nÚltima consulta HTTP: ${Shared.lastHttp}"
         startBtn.text = if (Shared.running) "Parar" else "Iniciar"
         lockBtn.text = if (Shared.estimator.locked) "Destravar corpo (travado)" else "Travar corpo"
         val id = Shared.avatarId

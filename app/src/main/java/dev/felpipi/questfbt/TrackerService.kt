@@ -68,6 +68,7 @@ class TrackerService : Service() {
             rx.soTimeout = 200
             val tx = DatagramSocket()
             Shared.oscQuerySeen = false
+            Shared.udpPackets = 0; Shared.lastUdpAddr = "-"; Shared.lastHttp = "-"
             oscHost = OscQueryHost(this, rx.localPort).also { it.start() }
             val target = InetAddress.getByName("127.0.0.1")
             val buf = ByteArray(4096)
@@ -77,7 +78,9 @@ class TrackerService : Service() {
                 try {
                     val pkt = DatagramPacket(buf, buf.size)
                     rx.receive(pkt)
+                    Shared.udpPackets++
                     Osc.parse(buf, pkt.length) { addr, v ->
+                        Shared.lastUdpAddr = addr
                         if (addr.startsWith("/tracking/vrsystem/")) {
                             val f = v.filterIsInstance<Float>()
                             if (f.size >= 6) when (addr) {

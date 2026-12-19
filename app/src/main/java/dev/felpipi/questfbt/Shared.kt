@@ -9,6 +9,9 @@ object Shared {
     @Volatile var headY = 0f
     @Volatile var status = "Parado"
     @Volatile var oscQuerySeen = false
+    @Volatile var lastHttp = "-"       // last OSCQuery HTTP request seen (diagnostics)
+    @Volatile var udpPackets = 0       // UDP packets received on the OSC port (diagnostics)
+    @Volatile var lastUdpAddr = "-"    // last OSC address received (diagnostics)
     @Volatile var avatarId = ""
     @Volatile var activeProfile: String? = null
     @Volatile var autoProfile = true
