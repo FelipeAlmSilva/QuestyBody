@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         val cfg = Shared.cfg
 
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
-        col.addView(tv("QuestFBT", 28f))
+        col.addView(tv("QuestBody", 28f))
         status = tv("Parado"); col.addView(status)
         startBtn = btn("Iniciar") {
             if (Shared.running) stopService(Intent(this, TrackerService::class.java))
@@ -166,9 +166,10 @@ class MainActivity : Activity() {
         col.addView(header("Como usar"))
         col.addView(tv(
             "1. VRChat: Action Menu > Options > OSC > Enabled.\n" +
-            "2. Toque em Iniciar.\n" +
-            "3. VRChat: Quick Menu > Calibrate FBT (T pose, dois gatilhos).\n" +
-            "4. Mudou altura ou ligou/desligou joelho, peito ou cotovelo? Calibre de novo.\n" +
+            "2. Toque em Iniciar e aguarde o VRChat reconhecer o QuestBody.\n" +
+            "3. Aceite o aviso do VRChat para compartilhar dados de cabeça e pulsos.\n" +
+            "4. Quando aparecer Tracking ativo, use Quick Menu > Calibrate FBT (T pose, dois gatilhos).\n" +
+            "5. Mudou altura ou ligou/desligou joelho, peito ou cotovelo? Calibre de novo.\n" +
             "Gestos e perfis dependem do VRChat mandar os parâmetros do avatar por OSC.", 14f))
 
         setContentView(ScrollView(this).apply {
@@ -182,7 +183,7 @@ class MainActivity : Activity() {
 
     private fun tick() {
         if (Shared.cfgVersion != seenVersion) { seenVersion = Shared.cfgVersion; syncUi() }
-        status.text = "${Shared.status}\nPacotes/s: ${Shared.rxPerSec}   Cabeça: ${"%.2f".format(Shared.headY)} m"
+        status.text = "${Shared.status}\nPoses/s: ${Shared.rxPerSec}   Cabeça: ${"%.2f".format(Shared.headY)} m"
         startBtn.text = if (Shared.running) "Parar" else "Iniciar"
         lockBtn.text = if (Shared.estimator.locked) "Destravar corpo (travado)" else "Travar corpo"
         val id = Shared.avatarId

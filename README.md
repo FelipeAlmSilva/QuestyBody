@@ -1,28 +1,36 @@
-# QuestyBody
+# QuestBody
 
-Full body estimado (cabeça + mãos) pro VRChat no Quest standalone. App 2D no próprio Quest,
-fala com o VRChat via OSC em localhost (escuta 9001, envia pra 9000).
+Estimador de full-body tracking para VRChat no Meta Quest standalone. O app recebe as poses da cabeça e dos pulsos via OSC, estima os trackers corporais e envia os trackers virtuais de volta ao VRChat.
+
+## Comunicação
+
+O QuestBody anuncia automaticamente os serviços `_oscjson._tcp` e `_osc._udp` por mDNS/DNS-SD. O servidor OSCQuery expõe `/tracking/vrsystem`, que é o caminho exigido pelo VRChat para reconhecer um receptor de tracking de cabeça e pulsos. O app usa uma porta UDP livre e informa essa porta ao VRChat pelo endpoint `/?HOST_INFO`.
+
+O VRChat precisa estar com OSC habilitado. Ao reconhecer o QuestBody, deverá exibir um aviso solicitando autorização para compartilhar os dados de tracking. Aceite esse aviso.
 
 ## Build (sem Android Studio)
-Dê push no GitHub; a aba Actions ("Build APK") gera o artifact `QuestFBT-debug-apk`.
+
+Faça push no GitHub. A aba Actions (workflow `Build APK`) gera o artifact `QuestBody-debug-apk`.
 
 ## Instalar
-SideQuest, Meta Quest Developer Hub ou `adb install app-debug.apk` (Apps > Fontes desconhecidas).
+
+Instale o APK pelo SideQuest, Meta Quest Developer Hub ou `adb install app-debug.apk` (Apps > Fontes desconhecidas).
 
 ## Usar
-1. VRChat: Action Menu > Options > OSC > Enabled.
-2. Abra o QuestFBT e toque em Iniciar.
-3. VRChat: Quick Menu > Calibrate FBT (T pose, dois gatilhos).
+
+1. Abra o VRChat no Quest e habilite OSC em Action Menu > Options > OSC > Enabled.
+2. Abra o QuestBody e toque em Iniciar.
+3. Aguarde o VRChat reconhecer o QuestBody e aceite o aviso de compartilhamento de tracking.
+4. Quando o app indicar que está recebendo poses, use Quick Menu > Calibrate FBT (T pose, dois gatilhos).
+
+Se o app disser que o VRChat encontrou o QuestBody, mas continuar aguardando poses, a descoberta OSCQuery funcionou e o problema restante está no envio/autorização das poses pelo VRChat.
 
 ## Recursos
-- Trackers: 1 quadril, 2/3 pés, 4 peito, 5/6 joelhos, 7/8 cotovelos.
-- Poses: sentar, pernas cruzadas, ajoelhar, deitar (costas, lado esq., lado dir.). Pelo app ou pelo parâmetro Int `QuestPose` (0 a 6).
-- Sliders: passo, altura do pé, velocidade, postura, inclinação, altura, reação do peito às mãos.
-- Sliders de pose (sentar/deitar): altura do quadril, alcance das pernas, abertura dos joelhos e pés.
-- Calibração rápida: mede a altura pela cabeça e reposiciona os pés.
-- Lock body com distância de destrave.
-- Modo dança (segue o balanço da cabeça).
-- Gestos -> chute, chute alto, pulo girando, pisão, tornozelos cruzados (lê GestureLeft/GestureRight).
-- Perfis por avatar (troca sozinho via /avatar/change).
-- Parâmetros enviados ao avatar: QFBT_Crouching (bool), QFBT_Moving (bool), QFBT_Speed, QFBT_Lean, QFBT_Pose (int), QFBT_Dancing (float).
-  Pra usar, crie esses parâmetros no avatar (Expression Parameters) com os mesmos nomes e tipos.
+
+- Trackers: quadril, pés, peito, joelhos e cotovelos.
+- Poses: sentar, pernas cruzadas, ajoelhar e deitar.
+- Ajustes de altura, passo, postura, inclinação e reação do peito às mãos.
+- Calibração rápida e lock body.
+- Modo dança e gestos que disparam movimentos.
+- Perfis por avatar.
+- Parâmetros OSC opcionais para uso em avatares configurados.

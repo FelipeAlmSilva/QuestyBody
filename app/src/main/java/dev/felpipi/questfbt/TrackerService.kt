@@ -22,9 +22,9 @@ class TrackerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (alive) return START_STICKY
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel("fbt", "QuestFBT", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("fbt", "QuestBody", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "fbt")
-            .setContentTitle("QuestFBT rodando")
+            .setContentTitle("QuestBody rodando")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(1, n)
@@ -57,18 +57,21 @@ class TrackerService : Service() {
         var lastParams = 0L
         var count = 0
         var countStart = System.currentTimeMillis()
+        var oscHost: OscQueryHost? = null
         val est = Shared.estimator
         val cfg = Shared.cfg
 
         try {
             val rx = DatagramSocket(null)
             rx.reuseAddress = true
-            rx.bind(InetSocketAddress(9001))
+            rx.bind(InetSocketAddress(0))
             rx.soTimeout = 200
             val tx = DatagramSocket()
+            Shared.oscQuerySeen = false
+            oscHost = OscQueryHost(this, rx.localPort).also { it.start() }
             val target = InetAddress.getByName("127.0.0.1")
             val buf = ByteArray(4096)
-            Shared.status = "Esperando o VRChat (OSC ligado?)"
+            Shared.status = "Anunciando QuestBody ao VRChat…"
 
             while (alive) {
                 try {
@@ -78,7 +81,7 @@ class TrackerService : Service() {
                         if (addr.startsWith("/tracking/vrsystem/")) {
                             val f = v.filterIsInstance<Float>()
                             if (f.size >= 6) when (addr) {
-                                "/tracking/vrsystem/head/pose" -> { head = V3(f[0], f[1], f[2]); headYaw = f[4]; gotHead = true }
+                                "/tracking/vrsystem/head/pose" -> { head = V3(f[0], f[1], f[2]); headYaw = f[3]; gotHead = true }
                                 "/tracking/vrsystem/leftwrist/pose", "/tracking/vrsystem/leftcontroller/pose" -> lh = V3(f[0], f[1], f[2])
                                 "/tracking/vrsystem/rightwrist/pose", "/tracking/vrsystem/rightcontroller/pose" -> rh = V3(f[0], f[1], f[2])
                             }
@@ -134,16 +137,20 @@ class TrackerService : Service() {
                     val data = Osc.bundle(msgs)
                     tx.send(DatagramPacket(data, data.size, target, 9000))
                     count++
-                    Shared.status = "Enviando trackers pro VRChat"
+                    Shared.status = "Tracking ativo • enviando trackers"
                 }
                 if (now - countStart >= 1000) {
                     Shared.rxPerSec = count; count = 0; countStart = now
-                    if (Shared.rxPerSec == 0 && alive) Shared.status = "Sem dados do VRChat"
+                    if (Shared.rxPerSec == 0 && alive) {
+                        Shared.status = if (Shared.oscQuerySeen) "VRChat encontrou QuestBody • aguardando poses" else "Anunciando QuestBody • aguardando VRChat"
+                    }
                 }
             }
             rx.close(); tx.close()
         } catch (e: Exception) {
             Shared.status = "Erro: ${e.message}"
+        } finally {
+            try { oscHost?.close() } catch (_: Exception) { }
         }
         Shared.running = false
     }

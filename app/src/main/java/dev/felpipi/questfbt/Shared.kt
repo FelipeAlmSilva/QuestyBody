@@ -8,6 +8,7 @@ object Shared {
     @Volatile var rxPerSec = 0
     @Volatile var headY = 0f
     @Volatile var status = "Parado"
+    @Volatile var oscQuerySeen = false
     @Volatile var avatarId = ""
     @Volatile var activeProfile: String? = null
     @Volatile var autoProfile = true
