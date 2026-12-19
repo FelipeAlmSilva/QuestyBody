@@ -1,4 +1,4 @@
-# QuestFBT
+# QuestyBody
 
 Full body estimado (cabeça + mãos) pro VRChat no Quest standalone. App 2D no próprio Quest,
 fala com o VRChat via OSC em localhost (escuta 9001, envia pra 9000).
