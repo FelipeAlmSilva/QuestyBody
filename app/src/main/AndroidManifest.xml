@@ -20,6 +20,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".VisualizerActivity"
+            android:exported="false" />
+
         <service
             android:name=".TrackerService"
             android:exported="false" />

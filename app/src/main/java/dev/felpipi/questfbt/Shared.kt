@@ -17,5 +17,9 @@ object Shared {
     @Volatile var autoProfile = true
     @Volatile var uiPose = 0        // 0 auto,1 sit,2 cross legged,3 kneel,4 lie back,5 lie left,6 lie right
     @Volatile var avatarPose = 0    // set by the avatar parameter QuestPose (0 = ignore)
+    @Volatile var liveFrame: Frame? = null   // last real frame (VRChat), for the visualizer
+    @Volatile var liveHead: V3? = null
+    @Volatile var liveLh: V3? = null
+    @Volatile var liveRh: V3? = null
     @Volatile var cfgVersion = 0    // bumped when the service swaps the config (profile change)
 }

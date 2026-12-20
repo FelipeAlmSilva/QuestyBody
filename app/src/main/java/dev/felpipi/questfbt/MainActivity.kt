@@ -88,6 +88,7 @@ class MainActivity : Activity() {
             else startForegroundService(Intent(this, TrackerService::class.java))
         }
         col.addView(startBtn)
+        col.addView(btn("Visualizador / simulador do esqueleto") { startActivity(Intent(this, VisualizerActivity::class.java)) })
 
         col.addView(header("Corpo"))
         slider("Altura", 1.40f, 2.20f, { cfg.height }, { cfg.height = it }) { "${(it * 100).toInt()} cm" }

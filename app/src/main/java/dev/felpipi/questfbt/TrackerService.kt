@@ -119,6 +119,7 @@ class TrackerService : Service() {
                     lastSend = t
                     Shared.headY = h.y
                     val f = est.update(h, headYaw, lh, rh, dt)
+                    Shared.liveFrame = f; Shared.liveHead = h; Shared.liveLh = lh; Shared.liveRh = rh
                     val msgs = ArrayList<ByteArray>()
                     for (i in 0 until 8) {
                         if (i in 4..5 && !cfg.knees) continue

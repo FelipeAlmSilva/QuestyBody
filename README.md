@@ -37,6 +37,32 @@ Se o app disser que o VRChat encontrou o QuestyBody, mas continuar aguardando po
 - Perfis por avatar.
 - Parâmetros OSC opcionais para uso em avatares configurados.
 
+## Visualizador e simulador (0.4)
+
+Botão **Visualizador / simulador do esqueleto** na tela principal. Mostra o corpo estimado de frente, de lado e de cima,
+com os eixos de rotação do quadril (verde = pra cima do corpo, azul = pra frente), e roda sem VRChat e até sem Quest
+(o APK também instala num celular Android).
+
+- **Simulador:** alimenta o estimador com cabeça e mãos falsas. Tem cenários prontos (andar, girar, agachar, sentar,
+  deitar, chutes, dança...) e controle manual (altura da cabeça, andar, girar, mãos, pose). Os ajustes da tela principal valem aqui.
+- **Ao vivo:** mostra o que o serviço está mandando pro VRChat agora.
+- **Verificações automáticas:** pés no chão, pernas alcançáveis, joelho dobrando pra frente, eixos apontando pra cabeça,
+  sem NaN, sem teletransporte. O botão "Rodar todos os cenários" faz isso de uma vez.
+- Os mesmos testes rodam sem Android em `tools/headless` e no GitHub Actions (job `estimator-tests`).
+
+Limite: o visualizador valida a geometria e a convenção de rotação do Unity. Ele não substitui testar no VRChat,
+que pode interpretar os trackers de um jeito diferente.
+
+## Notas da versão 0.4
+
+- Visualizador, simulador e testes automáticos.
+- Quadril um pouco mais baixo em pé (a perna nunca fica 100% travada reta), alcance das pernas limitado.
+- Pulo girando: as pernas giram junto com o corpo.
+- Chute e chute alto estendem a perna a partir do quadril; o joelho dobra pra cima.
+- Joelhos e cotovelos têm limite de velocidade (nada de teletransporte).
+- Pose automático: deita na hora se a cabeça está no chão; sentar/cruzado esperam a cabeça parar de descer.
+- Ao deitar, a direção do corpo vem da última direção em que você estava em pé (o yaw do headset é instável olhando pra cima).
+
 ## Notas da versão 0.3
 
 - Pés: corrigido o loop de passos (o limite de alcance usava distância 3D e estava sempre estourado, então o pé nunca parava).

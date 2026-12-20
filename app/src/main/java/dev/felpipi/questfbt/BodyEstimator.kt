@@ -21,6 +21,9 @@ class BodyEstimator {
     @Volatile var lockRequest = 0          // 1 lock, 2 unlock
     @Volatile var locked = false
     @Volatile var crossUntil = 0L
+    @Volatile var poseOverride = -1        // -1 usa o global; 0 automático; 1..6 pose fixa (usado pelo simulador)
+    @Volatile var forceDance = false
+    private var goodYaw = 0f
     @Volatile private var moveReq = -1
     @Volatile private var moveSideReq = 1
     fun triggerMove(kind: Int, side: Int) { moveSideReq = side; moveReq = kind }
@@ -45,6 +48,8 @@ class BodyEstimator {
     private var ymean = 0f; private var prevY = 0f; private var vyS = 0f
     private var osc2 = 0f; private var v2 = 0f
     private var chestK = 0f
+    private val prevMid = Array(4) { V3.ZERO }
+    private var prevMidOk = false
     private var leanS = 0f
     private var stillT = 0f
     private var autoPose = 0
@@ -62,7 +67,9 @@ class BodyEstimator {
         val axis = toEnd.norm()
         val a = (l1 * l1 - l2 * l2 + d * d) / (2f * d)
         val h = sqrt((l1 * l1 - a * a).coerceAtLeast(0f))
-        val p = (pole - axis * pole.dot(axis)).norm()
+        var p = pole - axis * pole.dot(axis)
+        if (p.len() < 0.2f) p = V3(0f, 1f, 0f) - axis * axis.y   // eixo paralelo ao polo: dobra pra cima
+        p = p.norm()
         return root + axis * a + p * h
     }
 
@@ -79,7 +86,7 @@ class BodyEstimator {
         val cfg = Shared.cfg
         val dt = dtIn.coerceIn(0.008f, 0.1f)
         val s = cfg.height / 1.68f
-        val userPose = if (Shared.avatarPose > 0) Shared.avatarPose else Shared.uiPose
+        val userPose = if (poseOverride >= 0) poseOverride else if (Shared.avatarPose > 0) Shared.avatarPose else Shared.uiPose
         val stanceW = 0.10f * s * cfg.stance
         val legLen = 0.53f * cfg.height
 
@@ -87,6 +94,7 @@ class BodyEstimator {
             bodyYaw = headYaw; lastHead = head; vel = V3.ZERO
             ymean = head.y; prevY = head.y; vyS = 0f; osc2 = 0f; v2 = 0f
             plant(head, s, stanceW)
+            goodYaw = bodyYaw; prevMidOk = false
             inited = true; resetRequested = false; lastPose = userPose
         }
         val raw = (head - lastHead).horiz() * (1f / dt)
@@ -94,22 +102,27 @@ class BodyEstimator {
         lastHead = head
         val speed = vel.len()
 
+        val vyRaw = (head.y - prevY) / dt; prevY = head.y
+        vyS += (vyRaw - vyS) * (1f - exp(-dt * 12f))
+
         // Automatic pose (only when the user left the pose on "Automático"): parado e com a cabeça baixa por
         // alguns segundos = sentado / no chão / deitado. Volta a ficar em pé quando a cabeça sobe ou ele anda.
         if (userPose == 0) {
             val r = head.y / (0.93f * cfg.height)
-            stillT = if (speed < 0.25f) stillT + dt else 0f
+            stillT = if (speed < 0.25f && abs(vyS) < 0.2f) stillT + dt else 0f
             if (autoPose != 0 && (r > 0.90f || speed > 0.6f)) autoPose = 0
-            if (stillT > 2f) {
+            if (r < 0.22f) autoPose = 4
+            if (stillT > 1.5f) {
                 val cand = when { r < 0.25f -> 4; r < 0.62f && r >= 0.38f -> 2; r < 0.86f && r >= 0.62f -> 1; else -> 0 }
-                if (cand != 0 && cand != autoPose && (autoPose == 0 || stillT > 3.5f) && !(autoPose == 4 && r >= 0.25f && r < 0.38f)) autoPose = cand
+                if (cand != 0 && cand != autoPose && !(autoPose == 4 && r >= 0.25f && r < 0.38f)) autoPose = cand
             }
         } else { autoPose = 0; stillT = 0f }
         val pose = if (userPose != 0) userPose else autoPose
         val lying = pose in 4..6
 
         if (pose != lastPose) {
-            if (lying) lieYaw = bodyYaw
+            if (lying) lieYaw = goodYaw
+            prevMidOk = false
             if (pose == 0) plant(head, s, stanceW)
             lastPose = pose
         }
@@ -124,17 +137,16 @@ class BodyEstimator {
                 if (abs(angDiff(moveYaw, headYaw)) < 100f) bodyYaw += angDiff(moveYaw, bodyYaw) * (1f - exp(-dt * 4f))
             }
         }
+        if (!lying && head.y > 0.6f * 0.93f * cfg.height) goodYaw = bodyYaw
         val fwd = fwdOf(bodyYaw); val right = rightOf(bodyYaw)
 
         // beat detection for dance mode
-        val vyRaw = (head.y - prevY) / dt; prevY = head.y
-        vyS += (vyRaw - vyS) * (1f - exp(-dt * 12f))
         ymean += (head.y - ymean) * (1f - exp(-dt * 1f))
         val osc = head.y - ymean
         val k = 1f - exp(-dt * 1.5f)
         osc2 += (osc * osc - osc2) * k; v2 += (vyS * vyS - v2) * k
         var dance = 0f; var dPhase = 0f
-        if (cfg.dance && pose == 0 && speed < 0.35f) {
+        if ((cfg.dance || forceDance) && pose == 0 && speed < 0.35f) {
             val omega = sqrt(v2 / max(osc2, 1e-6f)).coerceIn(3f, 20f)
             dPhase = atan2(osc, vyS / omega)
             dance = ((sqrt(osc2 * 2f) - 0.03f) / 0.05f).coerceIn(0f, 1f)
@@ -194,7 +206,7 @@ class BodyEstimator {
                 }
             }
             else -> { // standing / walking
-                val hip0 = V3(head.x - fwd.x * 0.07f * s, (head.y * 0.57f).coerceAtLeast(0.12f), head.z - fwd.z * 0.07f * s)
+                val hip0 = V3(head.x - fwd.x * 0.07f * s, (head.y * 0.545f).coerceAtLeast(0.12f), head.z - fwd.z * 0.07f * s)
                 hip = hip0
                 if (dance > 0f) {
                     hip = hip0 + right * (sin(dPhase) * 0.04f * s * dance) - V3(0f, 0.025f * s * dance * (1f + cos(2f * dPhase)) * 0.5f, 0f)
@@ -236,8 +248,13 @@ class BodyEstimator {
                     if (moveT >= 1f) moveKind = -1 else {
                         val t = moveT; val a = sin(t * PI.toFloat())
                         when (moveKind) {
-                            0 -> feet[moveSide] = feet[moveSide] + fwd * (0.55f * s * a) + V3(0f, 0.35f * s * a, 0f)
-                            1 -> feet[moveSide] = feet[moveSide] + fwd * (0.35f * s * a) + V3(0f, 0.90f * s * a, 0f)
+                            0, 1 -> {
+                                val sd = if (moveSide == 0) -1f else 1f
+                                val reachF = if (moveKind == 0) 0.55f else 0.72f
+                                val upY = if (moveKind == 0) 0.35f else 0.78f
+                                val tgt = V3(hip0.x + right.x * sd * stanceW + fwd.x * reachF * s, upY * s, hip0.z + right.z * sd * stanceW + fwd.z * reachF * s)
+                                feet[moveSide] = lerp(feet[moveSide], tgt, a)
+                            }
                             2 -> {
                                 for (i in 0..1) feet[i] = feet[i] + V3(0f, 0.12f * s * a, 0f)
                                 spinYaw = 360f * (t * t * (3f - 2f * t))
@@ -257,6 +274,12 @@ class BodyEstimator {
                 if (dance > 0f) {
                     feet[0] = feet[0] + V3(0f, max(0f, sin(dPhase)) * 0.05f * s * dance, 0f)
                     feet[1] = feet[1] + V3(0f, max(0f, -sin(dPhase)) * 0.05f * s * dance, 0f)
+                }
+                for (i in 0..1) {
+                    val dy = hip.y - feet[i].y
+                    val maxH = sqrt(((0.98f * legLen) * (0.98f * legLen) - dy * dy).coerceAtLeast(0f))
+                    val hv = (feet[i] - hip).horiz()
+                    if (hv.len() > maxH) { val p = hip.horiz() + hv.norm() * maxH; feet[i] = V3(p.x, feet[i].y, p.z) }
                 }
             }
         }
@@ -295,7 +318,9 @@ class BodyEstimator {
         for (i in 0..1) {
             val side = if (i == 0) -1f else 1f
             val hipJoint = hip + right * (side * 0.09f * s)
-            val pole = (fwd + right * (side * 0.15f)).norm()
+            // perna esticada pra frente (chute): o joelho dobra pra cima em vez de oscilar
+            val w = ((feet[i] - hipJoint).norm().dot(fwd) * 2f).coerceIn(0f, 1f)
+            val pole = ((fwd + right * (side * 0.15f)) * (1f - w) + V3(0f, 1f, 0f) * w).norm()
             pos[4 + i] = kneeOv[i] ?: twoBone(hipJoint, feet[i], legLen / 2f, legLen / 2f, pole)
             rot[4 + i] = lieRot ?: V3(0f, outYaw, 0f)
         }
@@ -320,6 +345,19 @@ class BodyEstimator {
             } else pos[6 + i] = shoulder - V3(0f, ua, 0f)
             rot[6 + i] = lieRot ?: V3(0f, outYaw, 0f)
         }
+
+        if (spinYaw != 0f) for (i in intArrayOf(1, 2, 4, 5)) pos[i] = hip + Rig.yawRotate(pos[i] - hip, spinYaw)
+
+        for (j in 0 until 4) {
+            val i = 4 + j
+            if (prevMidOk) {
+                val d = pos[i] - prevMid[j]
+                val maxD = 6f * dt
+                if (d.len() > maxD) pos[i] = prevMid[j] + d.norm() * maxD
+            }
+            prevMid[j] = pos[i]
+        }
+        prevMidOk = true
 
         // lock body: freeze hips, feet and knees
         if (lockRequest == 1) {
