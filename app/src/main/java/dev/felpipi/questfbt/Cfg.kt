@@ -21,6 +21,8 @@ class Cfg {
     var poseLeg = 1f      // alcance das pernas nas poses
     var poseSpread = 1f   // abertura dos joelhos/pés nas poses
     var chestReact = 0f   // reação do peito à proximidade das mãos
+    var smoothPoses = true  // suaviza a troca entre poses (evita o 'snap')
+    var poseBlend = 0.5f    // duração da suavização, em segundos
     // moves: 0 kick, 1 high kick, 2 spin hop, 3 stomp, 4 crossed ankles
     // gesture: 0 off, 1 fist, 2 open, 3 point, 4 victory, 5 rock, 6 gun, 7 thumbs
     val moveGesture = intArrayOf(0, 0, 0, 0, 0)
@@ -35,6 +37,7 @@ class Cfg {
         o.put("dance", dance); o.put("sendParams", sendParams); o.put("lockDist", lockDist.toDouble())
         o.put("poseHip", poseHip.toDouble()); o.put("poseLeg", poseLeg.toDouble())
         o.put("poseSpread", poseSpread.toDouble()); o.put("chestReact", chestReact.toDouble())
+        o.put("smoothPoses", smoothPoses); o.put("poseBlend", poseBlend.toDouble())
         o.put("ver", 2)
         o.put("mg", JSONArray(moveGesture.toList())); o.put("mh", JSONArray(moveHand.toList()))
         return o.toString()
@@ -49,6 +52,7 @@ class Cfg {
         elbows = o.optBoolean("elbows", false); dance = o.optBoolean("dance", false)
         sendParams = o.optBoolean("sendParams", true); lockDist = f("lockDist", 1f)
         poseHip = f("poseHip", 0f); poseLeg = f("poseLeg", 1f); poseSpread = f("poseSpread", 1f); chestReact = f("chestReact", 0f)
+        smoothPoses = o.optBoolean("smoothPoses", true); poseBlend = f("poseBlend", 0.5f)
         if (o.optInt("ver", 0) < 2) { knees = false; elbows = false; chestReact = 0f } // migra perfis antigos
         o.optJSONArray("mg")?.let { for (i in 0 until minOf(5, it.length())) moveGesture[i] = it.optInt(i) }
         o.optJSONArray("mh")?.let { for (i in 0 until minOf(5, it.length())) moveHand[i] = it.optInt(i, 1) }

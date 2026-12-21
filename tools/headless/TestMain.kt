@@ -23,23 +23,9 @@ fun main(args: Array<String>) {
         if (only != null && !name.contains(only)) continue
         Shared.uiPose = 0; Shared.avatarPose = 0
         val sc = Scenarios.build(eye).first { it.name == name }
-        val sim = Sim(BodyEstimator())
-        sim.start(sc)
-        val fails = LinkedHashMap<String, MutableList<String>>()
         val json = StringBuilder("[")
         var n = 0; var nextDump = 0f
-        var stepsL = 0; var stepsR = 0; var prevL = false; var prevR = false
-        val posesSeen = LinkedHashSet<Int>()
-        while (sim.t < sc.duration + 0.5f) {
-            val f = sim.step(dt)
-            posesSeen.add(f.pose)
-            for (c in sim.checks) if (!c.ok) fails.getOrPut(c.name) { ArrayList() }.add("t=%.2f %s".format(sim.t, c.detail))
-            if (f.pose == 0) {
-                val l = f.pos[1].y > 0.02f; val r = f.pos[2].y > 0.02f
-                if (l && !prevL) stepsL++
-                if (r && !prevR) stepsR++
-                prevL = l; prevR = r
-            }
+        val res = Runner.run(sc, dt) { sim, f ->
             if (dump && sim.t >= nextDump) {
                 nextDump += 0.25f
                 fun v(a: V3?) = if (a == null) "null" else "[%.3f,%.3f,%.3f]".format(a.x, a.y, a.z)
@@ -49,8 +35,9 @@ fun main(args: Array<String>) {
             }
         }
         if (dump) File("out/" + name.replace(Regex("[^A-Za-z0-9]+"), "_") + ".json").writeText(json.append("]").toString())
-        println("${if (fails.isEmpty()) "OK   " else "FALHA"} $name | poses=$posesSeen passos E/D=$stepsL/$stepsR")
-        for ((k, v) in fails) { totalFail += v.size; println("     - $k: ${v.size} frames (ex.: ${v.first()})") }
+        println("${if (res.ok) "OK   " else "FALHA"} $name | poses=${res.poses} passos=${res.steps}")
+        for ((k, v) in res.fails) { totalFail += v.size; println("     - $k: ${v.size} frames (ex.: ${v.first()})") }
+        for (note in res.notes) { totalFail += 1; println("     - $note") }
     }
 
     // Estresse: movimento aleatório por 90 s. Só os erros graves contam (NaN, perna impossível, teletransporte).

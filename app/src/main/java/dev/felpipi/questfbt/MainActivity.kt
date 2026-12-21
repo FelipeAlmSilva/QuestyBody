@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         }
         col.addView(startBtn)
         col.addView(btn("Visualizador / simulador do esqueleto") { startActivity(Intent(this, VisualizerActivity::class.java)) })
+        col.addView(btn("Reanunciar ao VRChat (se ele não achar o app)") { Shared.reannounce = true })
 
         col.addView(header("Corpo"))
         slider("Altura", 1.40f, 2.20f, { cfg.height }, { cfg.height = it }) { "${(it * 100).toInt()} cm" }
@@ -109,6 +110,8 @@ class MainActivity : Activity() {
             { Shared.uiPose }, { Shared.uiPose = it }))
         col.addView(tv("Deitar: a direção é a que você olhava ao escolher a pose. O avatar também pode mudar a pose pelo parâmetro Int QuestPose (0 a 6).", 13f))
 
+        toggle("Suavizar troca de poses", { cfg.smoothPoses }, { cfg.smoothPoses = it })
+        slider("Duração da suavização", 0.1f, 1.5f, { cfg.poseBlend }, { cfg.poseBlend = it }) { "%.1f s".format(it) }
         slider("Altura do quadril na pose", -0.15f, 0.15f, { cfg.poseHip }, { cfg.poseHip = it }) { "%+d cm".format((it * 100).toInt()) }
         slider("Alcance das pernas na pose", 0.6f, 1.4f, { cfg.poseLeg }, { cfg.poseLeg = it }) { "${(it * 100).toInt()}%" }
         slider("Abertura dos joelhos e pés na pose", 0.5f, 2.0f, { cfg.poseSpread }, { cfg.poseSpread = it }) { "${(it * 100).toInt()}%" }

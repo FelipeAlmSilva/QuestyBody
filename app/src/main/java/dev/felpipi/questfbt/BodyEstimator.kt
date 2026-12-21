@@ -13,7 +13,8 @@ import kotlin.math.sqrt
 /** Tracker order: 1 hip, 2 L foot, 3 R foot, 4 chest, 5 L knee, 6 R knee, 7 L elbow, 8 R elbow */
 class Frame(
     val pos: Array<V3>, val rot: Array<V3>,
-    val speed: Float, val lean: Float, val crouch: Boolean, val dancing: Float, val pose: Int
+    val speed: Float, val lean: Float, val crouch: Boolean, val dancing: Float, val pose: Int,
+    val blend: Float = 0f   // > 0 enquanto suaviza a troca de pose (a geometria é intermediária de propósito)
 )
 
 class BodyEstimator {
@@ -51,6 +52,16 @@ class BodyEstimator {
     private val prevMid = Array(4) { V3.ZERO }
     private var prevMidOk = false
     private var leanS = 0f
+    private var turnT = 0f
+    private var idleT = 0f
+    private var blendT = 1f
+    private var blendOk = false
+    private val blendFromPos = Array(8) { V3.ZERO }
+    private val blendFromRot = Array(8) { V3.ZERO }
+    private var lastPos: Array<V3>? = null
+    private var lastRot: Array<V3>? = null
+    private val slide = FloatArray(2)
+    private val elbowPole = arrayOf(V3.ZERO, V3.ZERO)
     private var stillT = 0f
     private var autoPose = 0
 
@@ -60,6 +71,8 @@ class BodyEstimator {
 
     private fun fwdOf(yaw: Float): V3 { val r = yaw * (PI.toFloat() / 180f); return V3(sin(r), 0f, cos(r)) }
     private fun rightOf(yaw: Float): V3 { val r = yaw * (PI.toFloat() / 180f); return V3(cos(r), 0f, -sin(r)) }
+
+    private fun sstep(a: Float, b: Float, x: Float): Float { val t = ((x - a) / (b - a)).coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
 
     private fun twoBone(root: V3, end: V3, l1: Float, l2: Float, pole: V3): V3 {
         val toEnd = end - root
@@ -112,10 +125,12 @@ class BodyEstimator {
             stillT = if (speed < 0.25f && abs(vyS) < 0.2f) stillT + dt else 0f
             if (autoPose != 0 && (r > 0.90f || speed > 0.6f)) autoPose = 0
             if (r < 0.22f) autoPose = 4
-            if (stillT > 1.5f) {
-                val cand = when { r < 0.25f -> 4; r < 0.62f && r >= 0.38f -> 2; r < 0.86f && r >= 0.62f -> 1; else -> 0 }
-                if (cand != 0 && cand != autoPose && !(autoPose == 4 && r >= 0.25f && r < 0.38f)) autoPose = cand
-            }
+            // cabeça bem à frente dos pés = inclinado (amarrando o sapato), não sentado
+            val ahead = ((head - (planted[0] + planted[1]) * 0.5f).horiz()).dot(fwdOf(bodyYaw))
+            val leaning = ahead > 0.30f * s
+            val cand = when { r < 0.25f -> 4; leaning -> 0; r < 0.62f && r >= 0.38f -> 2; r < 0.86f && r >= 0.62f -> 1; else -> 0 }
+            val need = if (cand == 1) 0.5f else 0.9f   // sentar é rápido; agachado vs. no chão precisa de mais certeza
+            if (stillT > need && cand != 0 && cand != autoPose && !(autoPose == 4 && r >= 0.25f && r < 0.38f)) autoPose = cand
         } else { autoPose = 0; stillT = 0f }
         val pose = if (userPose != 0) userPose else autoPose
         val lying = pose in 4..6
@@ -124,14 +139,31 @@ class BodyEstimator {
             if (lying) lieYaw = goodYaw
             prevMidOk = false
             if (pose == 0) plant(head, s, stanceW)
+            val lp = lastPos; val lr = lastRot
+            if (cfg.smoothPoses && lp != null && lr != null) {
+                for (i in 0 until 8) { blendFromPos[i] = lp[i]; blendFromRot[i] = lr[i] }
+                blendT = 0f; blendOk = true
+            }
             lastPose = pose
         }
 
         if (!lying) {
-            val diff = angDiff(headYaw, bodyYaw)
-            if (abs(diff) > 30f) {
-                bodyYaw += (diff - (if (diff > 0) 30f else -30f)) * (1f - exp(-dt * 8f))
+            val sitting = pose in 1..3
+            val r2d = 180f / PI.toFloat()
+            // 1) mãos abaixo da cabeça e afastadas: a linha entre elas mostra pra onde o tronco aponta.
+            //    Se só a cabeça gira, as mãos ficam e o corpo fica (e volta sozinho se tinha saído do lugar).
+            if (lh != null && rh != null) {
+                val dv = (rh - lh).horiz(); val len = dv.len()
+                if (len > 0.25f * s && len < 1.1f * s && max(lh.y, rh.y) < head.y - 0.15f * s) {
+                    val dd = angDiff(atan2(-dv.z, dv.x) * r2d, bodyYaw)
+                    if (abs(dd) < 40f) bodyYaw += dd * (1f - exp(-dt * (if (sitting) 5f else 3f)))
+                }
             }
+            // 2) virada de verdade: cabeça longe do corpo por um bom tempo
+            val diff = angDiff(headYaw, bodyYaw)
+            if (abs(diff) > (if (sitting) 100f else 70f)) turnT += dt else turnT = max(0f, turnT - dt * 2f)
+            if (turnT > 0.8f) bodyYaw += (diff - (if (diff > 0) 45f else -45f)) * (1f - exp(-dt * 2.5f))
+            // 3) andando, o corpo aponta pra onde anda
             if (pose == 0 && speed > 0.4f) {
                 val moveYaw = atan2(vel.x, vel.z) * (180f / PI.toFloat())
                 if (abs(angDiff(moveYaw, headYaw)) < 100f) bodyYaw += angDiff(moveYaw, bodyYaw) * (1f - exp(-dt * 4f))
@@ -139,6 +171,12 @@ class BodyEstimator {
         }
         if (!lying && head.y > 0.6f * 0.93f * cfg.height) goodYaw = bodyYaw
         val fwd = fwdOf(bodyYaw); val right = rightOf(bodyYaw)
+
+        // O ponto da cabeça fica nos olhos, ~9 cm à frente do pescoço. O quadril sai do pescoço, não dos olhos,
+        // senão girar a cabeça arrastaria o corpo junto.
+        val hf = fwdOf(headYaw)
+        val neckXZ = V3(head.x - hf.x * 0.09f * s, 0f, head.z - hf.z * 0.09f * s)
+        idleT = if (speed < 0.12f && abs(vyS) < 0.1f) idleT + dt else 0f
 
         // beat detection for dance mode
         ymean += (head.y - ymean) * (1f - exp(-dt * 1f))
@@ -161,7 +199,7 @@ class BodyEstimator {
 
         when (pose) {
             1 -> { // chair sit
-                hip = V3(head.x - fwd.x * 0.10f * s, max(head.y - 0.62f * s + cfg.poseHip, 0.2f), head.z - fwd.z * 0.10f * s)
+                hip = V3(neckXZ.x - fwd.x * 0.02f * s, max(head.y - 0.62f * s + cfg.poseHip, 0.2f), neckXZ.z - fwd.z * 0.02f * s)
                 for (i in 0..1) {
                     val side = if (i == 0) -1f else 1f
                     val knee = hip + right * (side * 0.10f * s * cfg.poseSpread) + fwd * (0.42f * s * cfg.poseLeg)
@@ -170,17 +208,18 @@ class BodyEstimator {
                 }
             }
             2 -> { // cross legged
-                hip = V3(head.x - fwd.x * 0.05f * s, max(head.y - 0.60f * s + cfg.poseHip, 0.12f), head.z - fwd.z * 0.05f * s)
+                hip = V3(neckXZ.x + fwd.x * 0.02f * s, max(head.y - 0.60f * s + cfg.poseHip, 0.12f), neckXZ.z + fwd.z * 0.02f * s)
                 for (i in 0..1) {
                     val side = if (i == 0) -1f else 1f
-                    val k0 = hip + fwd * (0.20f * s * cfg.poseLeg) + right * (side * 0.30f * s * cfg.poseSpread)
-                    kneeOv[i] = V3(k0.x, 0.10f, k0.z)
-                    val f0 = hip + fwd * (0.20f * s * cfg.poseLeg) - right * (side * 0.10f * s * cfg.poseSpread)
-                    feet[i] = V3(f0.x, 0.06f, f0.z)
+                    val k0 = hip + fwd * (0.22f * s * cfg.poseLeg) + right * (side * 0.30f * s * cfg.poseSpread)
+                    kneeOv[i] = V3(k0.x, 0.12f, k0.z)
+                    // tornozelos passam do centro: o pé esquerdo fica do lado direito e vice-versa, um por cima do outro
+                    val f0 = hip + fwd * (0.15f * s * cfg.poseLeg) - right * (side * 0.16f * s * cfg.poseSpread)
+                    feet[i] = V3(f0.x, if (i == 0) 0.09f else 0.17f, f0.z)
                 }
             }
             3 -> { // kneel
-                hip = V3(head.x - fwd.x * 0.05f * s, max(head.y - 0.58f * s + cfg.poseHip, 0.2f), head.z - fwd.z * 0.05f * s)
+                hip = V3(neckXZ.x + fwd.x * 0.02f * s, max(head.y - 0.58f * s + cfg.poseHip, 0.2f), neckXZ.z + fwd.z * 0.02f * s)
                 for (i in 0..1) {
                     val side = if (i == 0) -1f else 1f
                     val k0 = hip + fwd * (0.12f * s * cfg.poseLeg) + right * (side * 0.10f * s * cfg.poseSpread)
@@ -206,7 +245,16 @@ class BodyEstimator {
                 }
             }
             else -> { // standing / walking
-                val hip0 = V3(head.x - fwd.x * 0.07f * s, (head.y * 0.545f).coerceAtLeast(0.12f), head.z - fwd.z * 0.07f * s)
+                // Quadril entre os pés e o pescoço: até ~40 cm de inclinação ele só acompanha 40%, então dá pra
+                // se inclinar sem dar passo. Passou disso, ele vai junto e os pés andam.
+                val sup0 = if (stepping[0]) stepTo[0] else planted[0]
+                val sup1 = if (stepping[1]) stepTo[1] else planted[1]
+                val cen = (sup0 + sup1) * 0.5f
+                val offv = (neckXZ - cen).horiz()
+                val range = 0.40f * s
+                val anch = if (offv.len() <= range) cen + offv * 0.4f else neckXZ - offv.norm() * (range * 0.6f)
+                val hxz = lerp(anch, neckXZ, sstep(0.35f, 0.8f, speed))   // andando, o quadril fica sob o pescoço
+                val hip0 = V3(hxz.x, (head.y * 0.545f).coerceAtLeast(0.12f), hxz.z)
                 hip = hip0
                 if (dance > 0f) {
                     hip = hip0 + right * (sin(dPhase) * 0.04f * s * dance) - V3(0f, 0.025f * s * dance * (1f + cos(2f * dPhase)) * 0.5f, 0f)
@@ -235,6 +283,18 @@ class BodyEstimator {
                         val p = lerp(stepFrom[i], stepTo[i], t)
                         V3(p.x, sin(t * PI.toFloat()) * 0.08f * s * cfg.footLift, p.z)
                     } else planted[i]
+                }
+
+                // parado: se um pé ficou à frente do outro, acerta um de cada vez (sem mexer no centro dos pés)
+                if (idleT > 0.6f && !stepping[0] && !stepping[1]) {
+                    val c = (planted[0] + planted[1]) * 0.5f
+                    val sy0 = c - right * stanceW; val sy1 = c + right * stanceW
+                    val e0 = (planted[0] - sy0).horiz().len(); val e1 = (planted[1] - sy1).horiz().len()
+                    val idx = if (e0 >= e1) 0 else 1
+                    if (max(e0, e1) > 0.015f * s) {
+                        stepFrom[idx] = planted[idx]; stepTo[idx] = if (idx == 0) sy0 else sy1
+                        stepT[idx] = 0f; stepping[idx] = true
+                    }
                 }
 
                 // gesture moves
@@ -337,11 +397,24 @@ class BodyEstimator {
             }
             var shoulder = neck + sideV * (side * 0.19f * s)
             if (hand != null) {
-                val reach = (ua + fa) * 0.98f
-                val gap = (hand - shoulder).len() - reach
-                if (gap > 0f) shoulder = shoulder + (hand - shoulder).norm() * min(gap, 0.10f * s)
-                val pole = (V3(0f, -1f, 0f) - fwd * 0.4f + sideV * (side * 0.5f)).norm()
-                pos[6 + i] = twoBone(shoulder, hand, ua, fa, pole)
+                val total = ua + fa
+                // o ombro acompanha a mão quando ela passa do alcance, mas devagar (antes dava um tranco)
+                val gap = (hand - shoulder).len() - total * 0.98f
+                slide[i] += ((if (gap > 0f) min(gap, 0.10f * s) else 0f) - slide[i]) * (1f - exp(-dt * 10f))
+                if (slide[i] > 0.001f) shoulder = shoulder + (hand - shoulder).norm() * slide[i]
+                val toHand = hand - shoulder
+                val d = toHand.len(); val axis = toHand.norm()
+                val ratio = d / total
+                // braço esticado (T-pose) ou pendurado relaxado: o cotovelo fica na linha ombro-mão
+                // braço aberto na horizontal (T-pose de calibração) também é reto, mesmo sem estar 100% esticado
+                val horiz = 1f - sstep(0.2f, 0.5f, abs(axis.y))
+                val tpose = sstep(0.75f, 0.92f, axis.dot(sideV * side)) * horiz * sstep(0.55f, 0.7f, ratio)
+                val straight = max(max(sstep(0.80f, 0.97f, ratio), sstep(0.75f, 0.95f, -axis.y) * sstep(0.55f, 0.85f, ratio)), tpose)
+                val sc = if (d < total) 1f + ((d * 1.01f / total).coerceAtMost(1f) - 1f) * straight else 1f
+                val rawPole = (V3(0f, -0.7f, 0f) - fwd * 0.6f + sideV * (side * 0.4f)).norm()
+                val prevP = elbowPole[i]
+                elbowPole[i] = if (prevP.len() < 0.01f) rawPole else lerp(prevP, rawPole, 1f - exp(-dt * 12f)).norm()
+                pos[6 + i] = twoBone(shoulder, hand, ua * sc, fa * sc, elbowPole[i])
             } else pos[6 + i] = shoulder - V3(0f, ua, 0f)
             rot[6 + i] = lieRot ?: V3(0f, outYaw, 0f)
         }
@@ -352,12 +425,22 @@ class BodyEstimator {
             val i = 4 + j
             if (prevMidOk) {
                 val d = pos[i] - prevMid[j]
-                val maxD = 6f * dt
+                val maxD = (if (j >= 2) 3.5f else 6f) * dt
                 if (d.len() > maxD) pos[i] = prevMid[j] + d.norm() * maxD
             }
             prevMid[j] = pos[i]
         }
         prevMidOk = true
+
+        if (blendOk && blendT < 1f) {
+            blendT = min(1f, blendT + dt / max(0.05f, cfg.poseBlend))
+            val e = blendT * blendT * (3f - 2f * blendT)
+            for (i in 0 until 8) {
+                pos[i] = lerp(blendFromPos[i], pos[i], e)
+                val a = blendFromRot[i]; val b = rot[i]
+                rot[i] = V3(a.x + angDiff(b.x, a.x) * e, a.y + angDiff(b.y, a.y) * e, a.z + angDiff(b.z, a.z) * e)
+            }
+        }
 
         // lock body: freeze hips, feet and knees
         if (lockRequest == 1) {
@@ -370,7 +453,8 @@ class BodyEstimator {
         }
 
         for (i in 0 until 8) rot[i] = V3(rot[i].x, angDiff(rot[i].y, 0f), rot[i].z)
+        lastPos = pos.copyOf(); lastRot = rot.copyOf()
         val crouch = head.y < 0.70f * 0.93f * cfg.height
-        return Frame(pos, rot, speed, leanDeg, crouch, dance, pose)
+        return Frame(pos, rot, speed, leanDeg, crouch, dance, pose, if (blendOk && blendT < 1f) 1f else 0f)
     }
 }

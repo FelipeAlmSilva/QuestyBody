@@ -14,6 +14,7 @@ import java.net.InetSocketAddress
 
 class TrackerService : Service() {
     @Volatile private var alive = false
+    @Volatile private var runId = 0   // cada Iniciar tem o seu número: o loop antigo nunca "revive" quando alive volta a true
     private var thread: Thread? = null
     private var wake: PowerManager.WakeLock? = null
 
@@ -30,9 +31,13 @@ class TrackerService : Service() {
         startForeground(1, n)
         wake = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "questfbt:osc").apply { acquire() }
+        // o loop anterior precisa terminar (soltar a porta e o anúncio mDNS) antes de começar outro
+        try { thread?.join(2500) } catch (_: InterruptedException) { }
+        runId++
+        val myRun = runId
         alive = true
         Shared.running = true
-        thread = Thread { loop() }.also { it.isDaemon = true; it.start() }
+        thread = Thread { loop(myRun) }.also { it.isDaemon = true; it.start() }
         return START_STICKY
     }
 
@@ -46,7 +51,7 @@ class TrackerService : Service() {
         Shared.cfgVersion++
     }
 
-    private fun loop() {
+    private fun loop(myRun: Int) {
         var head: V3? = null
         var headYaw = 0f
         var lh: V3? = null
@@ -70,11 +75,21 @@ class TrackerService : Service() {
             Shared.oscQuerySeen = false
             Shared.udpPackets = 0; Shared.lastUdpAddr = "-"; Shared.lastHttp = "-"
             oscHost = OscQueryHost(this, rx.localPort).also { it.start() }
+            var hostStartMs = System.currentTimeMillis()
+            var pktsAtStart = Shared.udpPackets
+            var rebuilds = 0
+            // Anuncia de novo, com nome e porta HTTP novos. O VRChat reavalia o serviço quando ele "reaparece".
+            fun rebuildHost(reason: String) {
+                Shared.status = reason
+                try { oscHost?.close() } catch (_: Exception) { }
+                oscHost = OscQueryHost(this@TrackerService, rx.localPort).also { it.start() }
+                hostStartMs = System.currentTimeMillis(); pktsAtStart = Shared.udpPackets
+            }
             val target = InetAddress.getByName("127.0.0.1")
             val buf = ByteArray(4096)
             Shared.status = "Anunciando QuestyBody ao VRChat…"
 
-            while (alive) {
+            while (alive && myRun == runId) {
                 try {
                     val pkt = DatagramPacket(buf, buf.size)
                     rx.receive(pkt)
@@ -143,6 +158,12 @@ class TrackerService : Service() {
                     count++
                     Shared.status = "Tracking ativo • enviando trackers"
                 }
+                // O VRChat já estava aberto e nunca mandou nada: reanuncia sozinho (até 4 vezes) ou quando você pede
+                if (Shared.reannounce) { Shared.reannounce = false; rebuilds = 0; rebuildHost("Reanunciando QuestyBody ao VRChat…") }
+                else if (Shared.udpPackets == pktsAtStart && now - hostStartMs > 9000 && rebuilds < 4) {
+                    rebuilds++
+                    rebuildHost("Sem resposta do VRChat • reanunciando ($rebuilds/4)…")
+                }
                 if (now - countStart >= 1000) {
                     Shared.rxPerSec = count; count = 0; countStart = now
                     if (Shared.rxPerSec == 0 && alive) {
@@ -156,11 +177,12 @@ class TrackerService : Service() {
         } finally {
             try { oscHost?.close() } catch (_: Exception) { }
         }
-        Shared.running = false
+        if (myRun == runId) Shared.running = false
     }
 
     override fun onDestroy() {
         alive = false
+        runId++
         wake?.let { if (it.isHeld) it.release() }
         Shared.running = false
         Shared.status = "Parado"

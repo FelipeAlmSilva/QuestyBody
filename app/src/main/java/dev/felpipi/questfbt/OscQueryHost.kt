@@ -21,6 +21,7 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
     private val server = ServerSocket(0)
     private val httpPort = server.localPort
     @Volatile private var alive = true
+    private val pending = java.util.concurrent.Semaphore(0)   // conta os cancelamentos de anúncio concluídos
     private var httpThread: Thread? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
@@ -49,11 +50,11 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 Shared.status = "Falha no anúncio $type (código $errorCode)"
             }
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { }
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { pending.release() }
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
                 Shared.status = "OSCQuery ativo • UDP $oscPort • aguardando VRChat"
             }
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) { }
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) { pending.release() }
         }
         registrations.add(listener)
         try { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
@@ -173,8 +174,11 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
     fun close() {
         alive = false
         try { server.close() } catch (_: Exception) { }
-        registrations.forEach { try { nsd.unregisterService(it) } catch (_: Exception) { } }
+        val n = registrations.size
+        registrations.forEach { try { nsd.unregisterService(it) } catch (_: Exception) { pending.release() } }
         registrations.clear()
+        // espera o 'tchau' do mDNS sair antes de devolver: senão um Iniciar logo em seguida disputa com o anúncio antigo
+        try { pending.tryAcquire(n, 1500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { }
         try { multicastLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) { }
     }
 }

@@ -9,6 +9,7 @@ object Shared {
     @Volatile var headY = 0f
     @Volatile var status = "Parado"
     @Volatile var oscQuerySeen = false
+    @Volatile var reannounce = false   // pedido do botão "Reanunciar ao VRChat"
     @Volatile var lastHttp = "-"       // last OSCQuery HTTP request seen (diagnostics)
     @Volatile var udpPackets = 0       // UDP packets received on the OSC port (diagnostics)
     @Volatile var lastUdpAddr = "-"    // last OSC address received (diagnostics)

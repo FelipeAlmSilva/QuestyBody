@@ -53,6 +53,18 @@ com os eixos de rotação do quadril (verde = pra cima do corpo, azul = pra fren
 Limite: o visualizador valida a geometria e a convenção de rotação do Unity. Ele não substitui testar no VRChat,
 que pode interpretar os trackers de um jeito diferente.
 
+## Notas da versão 0.5 (correções do teste no Quest)
+
+- **Parar e iniciar com o jogo aberto:** o Iniciar logo depois do Parar deixava o loop antigo "reviver" (a flag voltava a true antes dele notar) e ficavam dois anunciando ao VRChat. Agora cada Iniciar tem um número de execução, o anterior termina antes do novo começar, e o cancelamento do mDNS é aguardado. Se o VRChat achar o app mas nunca mandar poses, o app reanuncia sozinho (até 4 vezes, com nome novo); também há o botão **Reanunciar ao VRChat**.
+- **Corpo não gira mais junto com a cabeça:** o quadril sai do pescoço (não dos olhos) e a direção do corpo usa a linha entre as mãos como âncora. Só a cabeça gira = o corpo fica, e volta sozinho se tinha saído do lugar. Virar de verdade (cabeça longe por ~1 s) ainda gira o corpo. Vale em pé, na cadeira e no chão.
+- **Inclinar sem dar passo:** até ~40 cm de inclinação o quadril acompanha só 40% e os pés ficam fixos. Inclinar pra frente também não é mais confundido com sentar.
+- **Pés simétricos:** parado, se um pé ficou à frente do outro, o app acerta um de cada vez.
+- **Perna cruzada:** tornozelos passam do centro e ficam um por cima do outro, fora do chão.
+- **Braços:** T-pose e braço relaxado pra baixo ficam retos (cotovelo na linha ombro-mão); o ombro e o cotovelo não dão mais tranco ao aproximar o braço do corpo.
+- **Detecção de pose mais rápida:** sentar em 0,5 s; chão/agachado em 0,9 s.
+- **Suavizar troca de poses** (liga/desliga + duração) evita o snap entre poses.
+- Novos cenários de teste que reproduzem esses bugs e viram verificação automática (olhar pros lados com as mãos paradas, inclinar sem andar, parar com pés simétricos).
+
 ## Notas da versão 0.4
 
 - Visualizador, simulador e testes automáticos.

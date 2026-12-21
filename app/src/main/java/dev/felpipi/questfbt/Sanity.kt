@@ -23,6 +23,8 @@ object Sanity {
 
         out += Check("Pés não atravessam o chão", footL.y >= -0.01f && footR.y >= -0.01f, "y ${f2(footL.y)} / ${f2(footR.y)}")
 
+        if (f.blend > 0f) return out   // trocando de pose: o resto da geometria é intermediária de propósito
+
         val reach = max((hip - footL).len(), (hip - footR).len())
         out += Check("Pernas alcançáveis", reach <= legLen * 1.01f, "${f2(reach)} m de ${f2(legLen)} m")
 

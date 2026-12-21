@@ -161,17 +161,12 @@ class VisualizerActivity : Activity() {
             val sb = StringBuilder()
             var total = 0
             for (sc in Scenarios.build(h * 0.93f)) {
-                val s = Sim()
-                s.start(sc)
-                val fails = LinkedHashMap<String, Int>()
-                while (s.t < sc.duration + 0.5f) {
-                    s.step(1f / 50f)
-                    for (c in s.checks) if (!c.ok) fails[c.name] = (fails[c.name] ?: 0) + 1
-                }
-                if (fails.isEmpty()) sb.append("✓ ").append(sc.name).append('\n')
+                val r = Runner.run(sc, 1f / 50f)
+                if (r.ok) sb.append("✓ ").append(sc.name).append('\n')
                 else {
                     sb.append("✗ ").append(sc.name).append('\n')
-                    for ((k, v) in fails) { sb.append("    ").append(k).append(": ").append(v).append(" frames\n"); total += v }
+                    for ((k, v) in r.fails) { sb.append("    ").append(k).append(": ").append(v.size).append(" frames\n"); total += v.size }
+                    for (note in r.notes) { sb.append("    ").append(note).append('\n'); total++ }
                 }
             }
             sb.append(if (total == 0) "\nTudo certo." else "\n$total verificações falharam.")
