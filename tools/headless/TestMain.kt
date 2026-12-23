@@ -6,6 +6,24 @@ import kotlin.random.Random
 import kotlin.system.exitProcess
 
 
+
+private fun verifyAxisLock() {
+    val lock = AxisLock()
+    fun frame(v: V3) = Array(8) { v }
+    val upright = lock.apply(frame(V3(18f, 35f, 24f)), 0, 1f / 50f)
+    check(upright[0].z == 0f && upright[3].z == 0f) { "AxisLock: roll do tronco deveria ficar travado" }
+    check(upright[4].x == 0f && upright[4].z == 0f) { "AxisLock: joelho deve manter apenas yaw" }
+    val crossLegged = lock.apply(frame(V3(0f, 35f, 24f)), 2, 1f / 50f)
+    check(kotlin.math.abs(crossLegged[1].z) > 0.01f) { "AxisLock: roll dos pés cruzados deve ser preservado" }
+    val lying = lock.apply(frame(V3(-90f, 120f, 90f)), 4, 1f / 50f)
+    check(lying.all { kotlin.math.abs(it.z) > 0.01f }) { "AxisLock: rotação completa deve ser preservada deitado" }
+
+    val wrap = AxisLock()
+    wrap.apply(frame(V3(0f, 179f, 0f)), 0, 1f / 50f)
+    val across = wrap.apply(frame(V3(0f, -179f, 0f)), 0, 1f / 50f)
+    check(kotlin.math.abs(angDiff(across[0].y, 179f)) <= 2.1f) { "AxisLock: yaw cruzando +/-180 deve seguir o caminho curto" }
+}
+
 private fun verifyOscProtocol() {
     val message = Osc.message("/questybody/test", 1.25f, 7, true, false, "ok")
     val seen = ArrayList<Pair<String, List<Any>>>()
@@ -36,7 +54,9 @@ private fun verifyOscProtocol() {
  */
 fun main(args: Array<String>) {
     verifyOscProtocol()
+    verifyAxisLock()
     println("OK   Protocolo OSC (mensagem, bundle e pacotes truncados)")
+    println("OK   Axis Lock (eixos, poses especiais e continuidade angular)")
     val hz = if (args.isNotEmpty()) args[0].toFloat() else 50f
     val dt = 1f / hz
     val only = if (args.size > 1) args[1] else null

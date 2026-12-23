@@ -96,3 +96,14 @@ O projeto usa como referências de produto a calibração rápida, o ajuste de p
 - Padrões novos: joelhos e cotovelos desligados (trackers estimados costumam distorcer o IK do VRChat) e reação do peito em 0%. Perfis antigos são migrados uma vez.
 - Pose Automático: parado por 2 s com a cabeça baixa vira sentado (cadeira), no chão (pernas cruzadas) ou deitado. Em pé de novo quando a cabeça sobe.
 - Ombros acompanham a inclinação do tronco e deslizam um pouco quando a mão passa do alcance.
+
+
+## Fix8 — estabilidade dos eixos dos trackers
+
+- Adicionado `AxisLock.kt`: limita os graus de liberdade não observados por tracker (roll bloqueado em postura ereta; joelhos/cotovelos mantêm yaw; pés preservam rotações especiais ao cruzar as pernas e ao deitar).
+- Aplicado limite de velocidade angular e continuidade pelo caminho angular mais curto em torno de +/-180 graus. O yaw permanece alinhado com as posições para não criar atraso durante giros.
+- Removida a dependência do yaw da cabeça para girar o tronco: olhar para os lados não deve torcer quadril e trackers. A direção corporal continua vindo dos controles e do deslocamento real.
+- Adicionados testes headless específicos para travas de eixo, poses especiais e continuidade angular.
+- Versão do app: 0.7 (versionCode 7).
+
+Validação executada localmente: compilação Kotlin headless e cenários a 37, 50 e 90 Hz, incluindo estresse aleatório de 90 segundos; 0 verificações falhas em cada frequência. Ainda requer teste no headset/VRChat para confirmar o comportamento visual real.

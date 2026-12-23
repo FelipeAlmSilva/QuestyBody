@@ -69,6 +69,7 @@ class BodyEstimator {
 
     private val lockPos = Array(8) { V3.ZERO }
     private val lockRot = Array(8) { V3.ZERO }
+    private val axisLock = AxisLock()
     private var lockHead = V3.ZERO
 
     private fun fwdOf(yaw: Float): V3 { val r = yaw * (PI.toFloat() / 180f); return V3(sin(r), 0f, cos(r)) }
@@ -110,7 +111,7 @@ class BodyEstimator {
             bodyYaw = headYaw; lastHead = head; vel = V3.ZERO
             ymean = head.y; prevY = head.y; vyS = 0f; osc2 = 0f; v2 = 0f
             plant(head, s, stanceW)
-            goodYaw = bodyYaw; prevMidOk = false
+            goodYaw = bodyYaw; prevMidOk = false; axisLock.reset()
             inited = true; resetRequested = false; lastPose = userPose
         }
 
@@ -503,7 +504,8 @@ class BodyEstimator {
                 else for (i in intArrayOf(0, 1, 2, 4, 5)) { pos[i] = lockPos[i]; rot[i] = lockRot[i] }
             }
 
-            for (i in 0 until 8) rot[i] = V3(rot[i].x, angDiff(rot[i].y, 0f), rot[i].z)
+            val stableRot = axisLock.apply(rot, pose, dt)
+            for (i in 0 until 8) rot[i] = stableRot[i]
             lastPos = pos.copyOf(); lastRot = rot.copyOf()
             val crouch = head.y < 0.70f * 0.93f * cfg.height
             return Frame(pos, rot, speed, leanDeg, crouch, dance, pose, if (blendOk && blendT < 1f) 1f else 0f)
