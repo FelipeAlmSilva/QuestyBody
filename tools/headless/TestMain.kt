@@ -5,12 +5,38 @@ import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.system.exitProcess
 
+
+private fun verifyOscProtocol() {
+    val message = Osc.message("/questybody/test", 1.25f, 7, true, false, "ok")
+    val seen = ArrayList<Pair<String, List<Any>>>()
+    Osc.parse(message, message.size) { address, args -> seen += address to args }
+    check(seen.size == 1) { "OSC: mensagem válida não foi decodificada" }
+    check(seen[0].first == "/questybody/test") { "OSC: endereço incorreto" }
+    val args = seen[0].second
+    check(args.size == 5 && args[0] == 1.25f && args[1] == 7f && args[2] == 1f && args[3] == 0f && args[4] == "ok") {
+        "OSC: argumentos decodificados incorretamente: $args"
+    }
+
+    val bundle = Osc.bundle(listOf(message, Osc.message("/second", 2f)))
+    val bundled = ArrayList<String>()
+    Osc.parse(bundle, bundle.size) { address, _ -> bundled += address }
+    check(bundled == listOf("/questybody/test", "/second")) { "OSC: bundle inválido: $bundled" }
+
+    // Pacotes truncados/malformados devem ser ignorados sem exceção nem callback parcial.
+    var malformedCallbacks = 0
+    Osc.parse(message, message.size - 1) { _, _ -> malformedCallbacks++ }
+    Osc.parse(byteArrayOf('#'.code.toByte(), 'b'.code.toByte(), 'u'.code.toByte(), 'n'.code.toByte()), 4) { _, _ -> malformedCallbacks++ }
+    check(malformedCallbacks == 0) { "OSC: pacote truncado foi aceito" }
+}
+
 /**
  * Roda todos os cenários do simulador contra o estimador, sem Android e sem VRChat.
  * Uso: java [-Ddump=1] -jar test.jar <hz> [filtro]   (sai com código 1 se alguma verificação falhar)
  * Com -Ddump=1 grava os quadros em arquivos json na pasta out, que o render.py desenha.
  */
 fun main(args: Array<String>) {
+    verifyOscProtocol()
+    println("OK   Protocolo OSC (mensagem, bundle e pacotes truncados)")
     val hz = if (args.isNotEmpty()) args[0].toFloat() else 50f
     val dt = 1f / hz
     val only = if (args.size > 1) args[1] else null

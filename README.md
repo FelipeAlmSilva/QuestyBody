@@ -53,6 +53,19 @@ com os eixos de rotação do quadril (verde = pra cima do corpo, azul = pra fren
 Limite: o visualizador valida a geometria e a convenção de rotação do Unity. Ele não substitui testar no VRChat,
 que pode interpretar os trackers de um jeito diferente.
 
+## Notas da versão 0.6 (estabilidade e estimativa)
+
+- **Yaw do tronco sem rotação fantasma:** olhar para os lados apenas com a cabeça não gira mais o quadril depois de um atraso. O yaw do HMD é ambíguo; a orientação do tronco continua sendo inferida pelos controles/mãos e pelo deslocamento.
+- **Perda de controle:** posições das mãos deixam de ser usadas após 500 ms sem atualização, evitando que uma mão desconectada mantenha a direção corporal congelada.
+- **Perfis protegidos:** valores inválidos (NaN/infinito) e extremos são normalizados ao carregar configurações; gestos e mãos são limitados aos intervalos suportados.
+- **OSC mais defensivo:** parser valida limites, padding e tamanhos de bundles; pacotes truncados são ignorados. Testes cobrem mensagens, bundles e dados malformados.
+- **Ciclo de vida do serviço:** sockets UDP são fechados também em exceções; uma falha inesperada encerra o serviço em vez de deixar a flag de execução presa.
+- **Testes:** o estimador e o protocolo OSC passam nos cenários headless em 37, 50 e 90 Hz.
+
+## Inspirações e limites técnicos
+
+O projeto usa como referências de produto a calibração rápida, o ajuste de poses, a suavização de transições e a estimativa matemática sem câmera do Standable; e a integração nativa com Quest/VRChat por OSC e a ideia de perfis do CrystalVR. O repositório FullBodyPoseEstimation é uma referência para a possibilidade de adicionar estimativa visual (BlazePose/MoveNet), mas sua implementação é Unity/C# e depende de câmera, Kinect ou múltiplas câmeras. Esta versão Kotlin continua sendo um estimador sem câmera, baseado em HMD + controles; não incorpora nem redistribui código desses projetos. O repositório de referência declara licença GPL-3.0; esta atualização foi implementada separadamente, sem copiar seus arquivos.
+
 ## Notas da versão 0.5 (correções do teste no Quest)
 
 - **Parar e iniciar com o jogo aberto:** o Iniciar logo depois do Parar deixava o loop antigo "reviver" (a flag voltava a true antes dele notar) e ficavam dois anunciando ao VRChat. Agora cada Iniciar tem um número de execução, o anterior termina antes do novo começar, e o cancelamento do mDNS é aguardado. Se o VRChat achar o app mas nunca mandar poses, o app reanuncia sozinho (até 4 vezes, com nome novo); também há o botão **Reanunciar ao VRChat**.

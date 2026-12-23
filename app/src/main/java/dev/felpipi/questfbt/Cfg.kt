@@ -45,16 +45,29 @@ class Cfg {
 
     fun fromJson(s: String) {
         val o = try { JSONObject(s) } catch (e: Exception) { return }
-        fun f(k: String, d: Float) = o.optDouble(k, d.toDouble()).toFloat()
-        height = f("height", 1.68f); stepLen = f("stepLen", 1f); footLift = f("footLift", 1f)
-        stepSpeed = f("stepSpeed", 1f); stance = f("stance", 1f); lean = f("lean", 1f)
+        // Perfis são dados externos: rejeita NaN/infinito e limita valores extremos
+        // antes que cheguem à cinemática inversa.
+        fun f(k: String, d: Float, min: Float, max: Float): Float {
+            val value = o.optDouble(k, d.toDouble()).toFloat()
+            return if (value.isFinite()) value.coerceIn(min, max) else d
+        }
+        height = f("height", 1.68f, 0.8f, 2.5f)
+        stepLen = f("stepLen", 1f, 0.25f, 2.5f)
+        footLift = f("footLift", 1f, 0f, 2.5f)
+        stepSpeed = f("stepSpeed", 1f, 0.25f, 3f)
+        stance = f("stance", 1f, 0.3f, 2f)
+        lean = f("lean", 1f, 0f, 2f)
         knees = o.optBoolean("knees", false); chest = o.optBoolean("chest", true)
         elbows = o.optBoolean("elbows", false); dance = o.optBoolean("dance", false)
-        sendParams = o.optBoolean("sendParams", true); lockDist = f("lockDist", 1f)
-        poseHip = f("poseHip", 0f); poseLeg = f("poseLeg", 1f); poseSpread = f("poseSpread", 1f); chestReact = f("chestReact", 0f)
-        smoothPoses = o.optBoolean("smoothPoses", true); poseBlend = f("poseBlend", 0.5f)
+        sendParams = o.optBoolean("sendParams", true); lockDist = f("lockDist", 1f, 0.2f, 3f)
+        poseHip = f("poseHip", 0f, -0.3f, 0.3f)
+        poseLeg = f("poseLeg", 1f, 0.3f, 2f)
+        poseSpread = f("poseSpread", 1f, 0.3f, 2f)
+        chestReact = f("chestReact", 0f, 0f, 1f)
+        smoothPoses = o.optBoolean("smoothPoses", true)
+        poseBlend = f("poseBlend", 0.5f, 0.05f, 2f)
         if (o.optInt("ver", 0) < 2) { knees = false; elbows = false; chestReact = 0f } // migra perfis antigos
-        o.optJSONArray("mg")?.let { for (i in 0 until minOf(5, it.length())) moveGesture[i] = it.optInt(i) }
-        o.optJSONArray("mh")?.let { for (i in 0 until minOf(5, it.length())) moveHand[i] = it.optInt(i, 1) }
+        o.optJSONArray("mg")?.let { for (i in 0 until minOf(5, it.length())) moveGesture[i] = it.optInt(i).coerceIn(0, 7) }
+        o.optJSONArray("mh")?.let { for (i in 0 until minOf(5, it.length())) moveHand[i] = it.optInt(i, 1).coerceIn(0, 1) }
     }
 }

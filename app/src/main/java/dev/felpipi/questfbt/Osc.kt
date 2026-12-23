@@ -45,19 +45,26 @@ object Osc {
         var i = p
         while (i < end && b[i].toInt() != 0) i++
         if (i >= end) return null
-        return Pair(String(b, p, i - p, Charsets.UTF_8), p + ((i - p) / 4 + 1) * 4)
+        val next = p + ((i - p) / 4 + 1) * 4
+        if (next > end) return null
+        return Pair(String(b, p, i - p, Charsets.UTF_8), next)
     }
 
     /** Callback gets Float (ints are converted) and String args. */
-    fun parse(buf: ByteArray, len: Int, cb: (String, List<Any>) -> Unit) = element(buf, 0, len, cb)
+    fun parse(buf: ByteArray, len: Int, cb: (String, List<Any>) -> Unit) {
+        if (len in 1..buf.size) element(buf, 0, len, cb)
+    }
 
     private fun element(buf: ByteArray, start: Int, end: Int, cb: (String, List<Any>) -> Unit) {
-        if (end - start < 4) return
+        if (start < 0 || end > buf.size || end - start < 4) return
         if (buf[start] == '#'.code.toByte()) {
+            // Bundle OSC: cabeçalho de 8 bytes + timetag de 8 bytes.
+            if (end - start < 16) return
             var p = start + 16
-            while (p + 4 <= end) {
-                val size = int(buf, p); p += 4
-                if (size <= 0 || p + size > end) break
+            while (p <= end - 4) {
+                val size = int(buf, p)
+                p += 4
+                if (size <= 0 || size > end - p) break
                 element(buf, p, p + size, cb)
                 p += size
             }

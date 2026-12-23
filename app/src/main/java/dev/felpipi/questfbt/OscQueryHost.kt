@@ -12,8 +12,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
-/** OSCQuery HTTP endpoint + Android NSD (mDNS/DNS-SD) advertisements. */
 class OscQueryHost(private val context: Context, private val oscPort: Int) {
     private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val registrations = CopyOnWriteArrayList<NsdManager.RegistrationListener>()
@@ -21,8 +23,8 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
     private val server = ServerSocket(0)
     private val httpPort = server.localPort
     @Volatile private var alive = true
-    private val pending = java.util.concurrent.Semaphore(0)   // conta os cancelamentos de anúncio concluídos
-    private var httpThread: Thread? = null
+    private val pending = Semaphore(0)
+    private val pool = Executors.newCachedThreadPool()
     private var multicastLock: WifiManager.MulticastLock? = null
 
     fun start() {
@@ -34,7 +36,7 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
             }
         } catch (_: Exception) { }
 
-        httpThread = Thread { serveHttp() }.also { it.name = "QuestyBody-OSCQuery-HTTP"; it.isDaemon = true; it.start() }
+        pool.execute { serveHttp() }
         advertise("_oscjson._tcp.", httpPort)
         advertise("_osc._udp.", oscPort)
         Shared.status = "Anunciando QuestyBody ao VRChat…"
@@ -52,7 +54,7 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
             }
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { pending.release() }
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
-                Shared.status = "OSCQuery ativo • UDP $oscPort • aguardando VRChat"
+                Shared.status = "OSCQuery ativo • aguardando VRChat"
             }
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) { pending.release() }
         }
@@ -65,12 +67,13 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
         while (alive) {
             try {
                 val client = server.accept()
-                Thread { handle(client) }.also { it.isDaemon = true; it.start() }
-            } catch (_: Exception) { if (alive) Shared.status = "Erro no servidor OSCQuery" }
+                pool.execute { handle(client) }
+            } catch (_: Exception) {
+                if (alive) Shared.status = "Erro no servidor OSCQuery"
+            }
         }
     }
 
-    // ---- OSCQuery address tree (spec: containers have no TYPE; leaves have TYPE + ACCESS) ----
     private class Node(val path: String, val type: String?, val access: Int) {
         val kids = LinkedHashMap<String, Node>()
     }
@@ -85,7 +88,6 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
                 cur = cur.kids.getOrPut(part) { if (i == parts.lastIndex) Node(p, type, access) else Node(p, null, 0) }
             }
         }
-        // Same layout as VRChat's own reference tools: only the documented /pose leaves.
         leaf("/tracking/vrsystem/head/pose", "ffffff")
         leaf("/tracking/vrsystem/leftwrist/pose", "ffffff")
         leaf("/tracking/vrsystem/rightwrist/pose", "ffffff")
@@ -121,12 +123,12 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
                 val path = target.substringBefore('?')
                 val query = target.substringAfter('?', "")
                 Shared.oscQuerySeen = true
-                Shared.status = "VRChat consultou o QuestyBody • aguardando poses"
+                Shared.status = "VRChat encontrou QuestyBody • aguardando poses"
                 Shared.lastHttp = "${s.inetAddress?.hostAddress ?: "?"} → $target"
 
                 var code = "200 OK"
                 val body: String = when {
-                    query.contains("HOST_INFO") -> hostInfo(s.localAddress)
+                    query.contains("HOST_INFO") -> hostInfo(s.inetAddress)
                     else -> {
                         val node = find(path)
                         when {
@@ -148,9 +150,8 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
         }
     }
 
-    // EXTENSIONS must be an OBJECT of booleans per the OSCQuery spec (an array breaks VRChat's parser).
-    private fun hostInfo(connectedVia: java.net.InetAddress?): String {
-        val ip = (connectedVia as? Inet4Address)?.takeIf { !it.isAnyLocalAddress }?.hostAddress ?: localIpv4()
+    private fun hostInfo(remoteAddr: java.net.InetAddress?): String {
+        val ip = if (remoteAddr == null || remoteAddr.isLoopbackAddress || remoteAddr.isAnyLocalAddress) "127.0.0.1" else localIpv4()
         return "{\"NAME\":\"$name\",\"EXTENSIONS\":{\"ACCESS\":true,\"VALUE\":false,\"TYPE\":true,\"DESCRIPTION\":false}," +
             "\"OSC_IP\":\"$ip\",\"OSC_PORT\":$oscPort,\"OSC_TRANSPORT\":\"UDP\"}"
     }
@@ -177,8 +178,8 @@ class OscQueryHost(private val context: Context, private val oscPort: Int) {
         val n = registrations.size
         registrations.forEach { try { nsd.unregisterService(it) } catch (_: Exception) { pending.release() } }
         registrations.clear()
-        // espera o 'tchau' do mDNS sair antes de devolver: senão um Iniciar logo em seguida disputa com o anúncio antigo
-        try { pending.tryAcquire(n, 1500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { }
+        try { pending.tryAcquire(n, 1500, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { }
         try { multicastLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) { }
+        pool.shutdownNow()
     }
 }
