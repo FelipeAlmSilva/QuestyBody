@@ -34,5 +34,5 @@ jobs:
       - name: Rodar cenários do estimador
         run: |
           SRC=app/src/main/java/dev/felpipi/questfbt
-          kotlinc/bin/kotlinc $SRC/Vec.kt $SRC/Cfg.kt $SRC/Shared.kt $SRC/BodyEstimator.kt $SRC/Rig.kt $SRC/Sanity.kt $SRC/Sim.kt $SRC/Osc.kt tools/headless/Stub.kt tools/headless/TestMain.kt -include-runtime -d test.jar
+          kotlinc/bin/kotlinc $SRC/Vec.kt $SRC/Cfg.kt $SRC/Shared.kt $SRC/BodyEstimator.kt $SRC/AxisLock.kt $SRC/Rig.kt $SRC/Sanity.kt $SRC/Sim.kt $SRC/Osc.kt tools/headless/Stub.kt tools/headless/TestMain.kt -include-runtime -d test.jar
           java -jar test.jar 37 && java -jar test.jar 50 && java -jar test.jar 90
